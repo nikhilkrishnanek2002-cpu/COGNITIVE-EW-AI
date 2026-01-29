@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tactical EW Dashboard - Human-in-the-Loop Control</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Header -->
+        <div class="dashboard-header">
+            <div class="header-title">
+                <h1>🛡️ Tactical EW Dashboard</h1>
+                <p>Human-in-the-Loop Electronic Warfare Control System</p>
+            </div>
+            <div class="header-status">
+                <span class="status-indicator" id="statusIndicator">● ACTIVE</span>
+                <span class="timestamp" id="timestamp"></span>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="dashboard-content">
+            <!-- Left Panel: Statistics -->
+            <div class="left-panel">
+                <div class="panel-section statistics">
+                    <h2>📊 Statistics</h2>
+                    <div class="stat-grid">
+                        <div class="stat-box">
+                            <div class="stat-label">Total Detections</div>
+                            <div class="stat-value" id="statDetections">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Recommendations</div>
+                            <div class="stat-value" id="statRecommendations">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Actions Executed</div>
+                            <div class="stat-value" id="statActions">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Avg Confidence</div>
+                            <div class="stat-value" id="statConfidence">0%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Threat Level Distribution -->
+                <div class="panel-section threats">
+                    <h2>🎯 Threat Distribution</h2>
+                    <div class="threat-bars">
+                        <div class="threat-bar critical">
+                            <span class="threat-label">CRITICAL</span>
+                            <div class="threat-meter">
+                                <div class="threat-fill" id="threatCritical"></div>
+                            </div>
+                            <span class="threat-count" id="threatCriticalCount">0</span>
+                        </div>
+                        <div class="threat-bar high">
+                            <span class="threat-label">HIGH</span>
+                            <div class="threat-meter">
+                                <div class="threat-fill" id="threatHigh"></div>
+                            </div>
+                            <span class="threat-count" id="threatHighCount">0</span>
+                        </div>
+                        <div class="threat-bar medium">
+                            <span class="threat-label">MEDIUM</span>
+                            <div class="threat-meter">
+                                <div class="threat-fill" id="threatMedium"></div>
+                            </div>
+                            <span class="threat-count" id="threatMediumCount">0</span>
+                        </div>
+                        <div class="threat-bar low">
+                            <span class="threat-label">LOW</span>
+                            <div class="threat-meter">
+                                <div class="threat-fill" id="threatLow"></div>
+                            </div>
+                            <span class="threat-count" id="threatLowCount">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Technique Usage -->
+                <div class="panel-section techniques">
+                    <h2>🛡️ Technique Usage</h2>
+                    <div id="techniqueList" class="technique-list">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="panel-section controls">
+                    <h2>⚙️ Controls</h2>
+                    <div class="control-group">
+                        <label>Auto-Approve Threshold</label>
+                        <div class="threshold-control">
+                            <input type="range" id="thresholdSlider" min="0" max="100" value="80">
+                            <span id="thresholdValue">80%</span>
+                        </div>
+                    </div>
+                    <button id="autoApproveBtn" class="btn btn-primary">
+                        ✓ Auto-Approve All Eligible
+                    </button>
+                    <button id="refreshBtn" class="btn btn-secondary">
+                        ↻ Refresh Dashboard
+                    </button>
+                </div>
+            </div>
+
+            <!-- Center Panel: Main View -->
+            <div class="center-panel">
+                <!-- Tabs -->
+                <div class="tab-bar">
+                    <button class="tab-btn active" data-tab="pending">
+                        📋 Pending <span class="tab-count" id="pendingCount">0</span>
+                    </button>
+                    <button class="tab-btn" data-tab="recommendations">
+                        💡 Recommendations <span class="tab-count" id="recCount">0</span>
+                    </button>
+                    <button class="tab-btn" data-tab="executed">
+                        ✅ Executed <span class="tab-count" id="execCount">0</span>
+                    </button>
+                    <button class="tab-btn" data-tab="events">
+                        📡 Event Log
+                    </button>
+                </div>
+
+                <!-- Tab Content -->
+                <div class="tab-content">
+                    <!-- Pending Detections Tab -->
+                    <div class="tab-pane active" id="tab-pending">
+                        <div id="pendingList" class="detection-list">
+                            <div class="empty-state">
+                                <p>No pending detections</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Recommendations Tab -->
+                    <div class="tab-pane" id="tab-recommendations">
+                        <div id="recommendationsList" class="recommendation-list">
+                            <div class="empty-state">
+                                <p>No pending recommendations</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Executed Tab -->
+                    <div class="tab-pane" id="tab-executed">
+                        <div id="executedList" class="action-list">
+                            <div class="empty-state">
+                                <p>No executed actions yet</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Event Log Tab -->
+                    <div class="tab-pane" id="tab-events">
+                        <div id="eventLog" class="event-log">
+                            <div class="empty-state">
+                                <p>No events recorded</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: AI Explanation -->
+            <div class="right-panel">
+                <div class="panel-section explanation">
+                    <h2>🧠 AI Explanation</h2>
+                    <div id="explanationContent" class="explanation-content">
+                        <div class="empty-state">
+                            <p>Select a recommendation to view AI reasoning</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Actions -->
+                <div class="panel-section quick-actions">
+                    <h2>⚡ Quick Actions</h2>
+                    <button id="simulateRadarBtn" class="btn btn-accent">
+                        🎯 Simulate Radar
+                    </button>
+                    <button id="clearDashboardBtn" class="btn btn-warning">
+                        🗑️ Clear Dashboard
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Radar Simulation -->
+    <div id="radarModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Simulate Radar Detection</h2>
+                <button class="modal-close">&times;</button>
+            </div>
+            <form id="radarForm" class="modal-body">
+                <div class="form-group">
+                    <label>Frequency Band</label>
+                    <select name="frequency_band">
+                        <option value="LOW">LOW</option>
+                        <option value="MEDIUM" selected>MEDIUM</option>
+                        <option value="HIGH">HIGH</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Pulse Width</label>
+                    <select name="pulse_width">
+                        <option value="SHORT">SHORT</option>
+                        <option value="MEDIUM" selected>MEDIUM</option>
+                        <option value="LONG">LONG</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Bandwidth</label>
+                    <select name="bandwidth">
+                        <option value="NARROW">NARROW</option>
+                        <option value="MEDIUM" selected>MEDIUM</option>
+                        <option value="WIDE">WIDE</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Power Level</label>
+                    <select name="power_level">
+                        <option value="LOW">LOW</option>
+                        <option value="MEDIUM" selected>MEDIUM</option>
+                        <option value="HIGH">HIGH</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>SNR Level</label>
+                    <select name="snr_level">
+                        <option value="WEAK">WEAK</option>
+                        <option value="MEDIUM" selected>MEDIUM</option>
+                        <option value="STRONG">STRONG</option>
+                    </select>
+                </div>
+                <div class="form-group checkbox">
+                    <label>
+                        <input type="checkbox" name="is_tracking">
+                        Is Tracking
+                    </label>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary modal-cancel">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Detect Radar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal for Decision Details -->
+    <div id="detailsModal" class="modal">
+        <div class="modal-content large">
+            <div class="modal-header">
+                <h2 id="detailsTitle">Decision Details</h2>
+                <button class="modal-close">&times;</button>
+            </div>
+            <div class="modal-body" id="detailsBody">
+                <!-- Populated dynamically -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary modal-cancel">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

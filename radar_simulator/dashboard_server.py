@@ -1,0 +1,276 @@
+"""
+Flask web server for Tactical EW Dashboard
+Provides REST API and web interface for human-in-the-loop control
+"""
+
+from flask import Flask, render_template, request, jsonify
+from flask_cors import CORS
+from tactical_dashboard import (
+    TacticalDashboard,
+    format_recommendation_for_display,
+    format_action_for_display
+)
+from jamming_rl_agent import ExplainableQAgent, RadarEnvironment
+import json
+from pathlib import Path
+
+
+app = Flask(__name__, template_folder='dashboard', static_folder='dashboard')
+CORS(app)
+
+# Initialize dashboard
+agent = ExplainableQAgent()
+environment = RadarEnvironment()
+dashboard = TacticalDashboard(
+    agent=agent,
+    environment=environment,
+    auto_approve_threshold=80.0
+)
+
+
+@app.route('/')
+def index():
+    """Serve main dashboard page"""
+    return render_template('index.html')
+
+
+@app.route('/api/dashboard')
+def get_dashboard():
+    """Get current dashboard state"""
+    state = dashboard.get_dashboard_state()
+    return jsonify(state)
+
+
+@app.route('/api/radar/detect', methods=['POST'])
+def detect_radar():
+    """Record new radar detection"""
+    try:
+        data = request.json
+        
+        detection = dashboard.add_radar_detection(
+            frequency_band=data.get('frequency_band', 'MEDIUM'),
+            pulse_width=data.get('pulse_width', 'MEDIUM'),
+            bandwidth=data.get('bandwidth', 'MEDIUM'),
+            power_level=data.get('power_level', 'MEDIUM'),
+            snr_level=data.get('snr_level', 'MEDIUM'),
+            is_tracking=data.get('is_tracking', False),
+            detection_confidence=data.get('confidence', 95.0)
+        )
+        
+        # Get AI recommendation
+        recommendation = dashboard.get_ai_recommendation(detection)
+        
+        return jsonify({
+            'status': 'success',
+            'detection': detection.to_dict(),
+            'recommendation': format_recommendation_for_display(recommendation)
+        })
+    
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': str(e)
+        }), 400
+
+
+@app.route('/api/action/approve', methods=['POST'])
+def approve_action():
+    """Approve and execute recommended action"""
+    try:
+        data = request.json
+        
+        action = dashboard.approve_action(
+            recommendation_id=data.get('recommendation_id'),
+            approver=data.get('approver', 'HUMAN'),
+            override_technique=data.get('override_technique')
+        )
+        
+        if action:
+            return jsonify({
+                'status': 'success',
+                'action': format_action_for_display(action)
+            })
+        else:
+            return jsonify({
+                'status': 'error',
+                'message': 'Recommendation not found'
+            }), 404
+    
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': str(e)
+        }), 400
+
+
+@app.route('/api/action/reject', methods=['POST'])
+def reject_action():
+    """Reject AI recommendation"""
+    try:
+        data = request.json
+        
+        success = dashboard.reject_action(
+            recommendation_id=data.get('recommendation_id'),
+            reason=data.get('reason', '')
+        )
+        
+        if success:
+            return jsonify({'status': 'success'})
+        else:
+            return jsonify({
+                'status': 'error',
+                'message': 'Recommendation not found'
+            }), 404
+    
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': str(e)
+        }), 400
+
+
+@app.route('/api/action/complete', methods=['POST'])
+def complete_action():
+    """Mark action as completed with effectiveness"""
+    try:
+        data = request.json
+        
+        success = dashboard.complete_action(
+            action_id=data.get('action_id'),
+            effectiveness=data.get('effectiveness', 0.0)
+        )
+        
+        if success:
+            return jsonify({'status': 'success'})
+        else:
+            return jsonify({
+                'status': 'error',
+                'message': 'Action not found'
+            }), 404
+    
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': str(e)
+        }), 400
+
+
+@app.route('/api/action/auto-approve', methods=['POST'])
+def auto_approve_all():
+    """Auto-approve all actions above confidence threshold"""
+    try:
+        executed_actions = dashboard.auto_approve_actions()
+        
+        return jsonify({
+            'status': 'success',
+            'actions_approved': len(executed_actions),
+            'actions': [
+                format_action_for_display(action)
+                for action in executed_actions
+            ]
+        })
+    
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': str(e)
+        }), 400
+
+
+@app.route('/api/settings/auto-approve-threshold', methods=['GET', 'POST'])
+def manage_auto_approve_threshold():
+    """Get or set auto-approval confidence threshold"""
+    if request.method == 'GET':
+        return jsonify({
+            'threshold': dashboard.auto_approve_threshold
+        })
+    
+    else:  # POST
+        data = request.json
+        new_threshold = data.get('threshold', 80.0)
+        
+        # Validate
+        if 0 <= new_threshold <= 100:
+            dashboard.auto_approve_threshold = new_threshold
+            return jsonify({
+                'status': 'success',
+                'new_threshold': dashboard.auto_approve_threshold
+            })
+        else:
+            return jsonify({
+                'status': 'error',
+                'message': 'Threshold must be between 0 and 100'
+            }), 400
+
+
+@app.route('/api/recommendation/<rec_id>')
+def get_recommendation_details(rec_id):
+    """Get detailed information about a recommendation"""
+    if rec_id not in dashboard.recommendations:
+        return jsonify({'error': 'Recommendation not found'}), 404
+    
+    rec = dashboard.recommendations[rec_id]
+    detection = dashboard.detections[rec.detection_id]
+    
+    return jsonify({
+        'recommendation': format_recommendation_for_display(rec),
+        'detection': detection.to_dict()
+    })
+
+
+@app.route('/api/action/<action_id>')
+def get_action_details(action_id):
+    """Get detailed information about an action"""
+    if action_id not in dashboard.actions:
+        return jsonify({'error': 'Action not found'}), 404
+    
+    action = dashboard.actions[action_id]
+    rec = dashboard.recommendations[action.recommendation_id]
+    detection = dashboard.detections[action.detection_id]
+    
+    return jsonify({
+        'action': format_action_for_display(action),
+        'recommendation': format_recommendation_for_display(rec),
+        'detection': detection.to_dict()
+    })
+
+
+@app.route('/api/summary')
+def get_summary():
+    """Get text summary of dashboard"""
+    return dashboard.get_summary()
+
+
+@app.route('/api/statistics')
+def get_statistics():
+    """Get dashboard statistics"""
+    state = dashboard.get_dashboard_state()
+    return jsonify(state['statistics'])
+
+
+if __name__ == '__main__':
+    print("""
+╔════════════════════════════════════════════════════════════════╗
+║         Tactical EW Dashboard Server Starting                 ║
+╚════════════════════════════════════════════════════════════════╝
+
+🌐 Web Interface:  http://localhost:5000
+📡 API Endpoint:   http://localhost:5000/api
+
+API Endpoints:
+  GET  /api/dashboard              - Current dashboard state
+  POST /api/radar/detect           - Record radar detection
+  POST /api/action/approve         - Approve action
+  POST /api/action/reject          - Reject recommendation
+  POST /api/action/complete        - Mark action complete
+  POST /api/action/auto-approve    - Auto-approve all eligible
+
+Settings:
+  GET  /api/settings/auto-approve-threshold
+  POST /api/settings/auto-approve-threshold
+
+Press Ctrl+C to stop
+════════════════════════════════════════════════════════════════
+""")
+    
+    app.run(debug=True, port=5000, host='127.0.0.1')
