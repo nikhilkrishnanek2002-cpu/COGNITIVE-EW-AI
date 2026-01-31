@@ -245,6 +245,11 @@ function updateStatistics(stats) {
     document.getElementById('statActions').textContent = stats.total_actions;
     document.getElementById('statConfidence').textContent =
         Math.round(stats.average_confidence) + '%';
+
+    const tickCounter = document.getElementById('tickCounter');
+    if (tickCounter && stats.tick !== undefined) {
+        tickCounter.textContent = `TICK: ${stats.tick}`;
+    }
 }
 
 function updateThreatLevels(threats) {

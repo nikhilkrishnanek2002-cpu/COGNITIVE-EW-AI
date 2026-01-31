@@ -9,6 +9,7 @@ from typing import Dict, List, Tuple, Optional
 from enum import Enum
 import json
 from datetime import datetime
+from heartbeat import heartbeat
 from config_utils import ConfigLoader
 
 
@@ -62,12 +63,16 @@ class RadarState:
 
     def __post_init__(self):
         """Validate state values to ensure they stay within bounds"""
-        if not (0 <= self.frequency_band <= 2):
-            raise ValueError(f"Invalid frequency_band: {self.frequency_band}. Must be 0, 1, or 2.")
-        if not (0 <= self.pulse_width <= 2):
-            raise ValueError(f"Invalid pulse_width: {self.pulse_width}. Must be 0, 1, or 2.")
-        if not (0 <= self.bandwidth <= 2):
-            raise ValueError(f"Invalid bandwidth: {self.bandwidth}. Must be 0, 1, or 2.")
+        fields = {
+            'frequency_band': self.frequency_band,
+            'pulse_width': self.pulse_width,
+            'bandwidth': self.bandwidth,
+            'power_level': self.power_level,
+            'snr_level': self.snr_level
+        }
+        for name, value in fields.items():
+            if not (0 <= value <= 2):
+                raise ValueError(f"Invalid {name}: {value}. Must be 0, 1, or 2.")
     
     def to_tuple(self) -> tuple:
         """Convert state to hashable tuple for Q-table indexing"""
@@ -239,6 +244,9 @@ class ExplainableQAgent:
             state: Current radar state
             training: If True, use exploration; if False, use greedy exploitation
         """
+        # Emit heartbeat
+        heartbeat.emit("AIAgent", "DECIDING", {"is_training": training})
+        
         self._initialize_state(state)
         state_key = state.to_tuple()
         self.state_visit_counts[state_key] += 1
@@ -291,14 +299,20 @@ class ExplainableQAgent:
         
         # Generate reasoning text
         technique_names = [t.name for t in JammingTechnique]
-        top_action = max(q_values, key=q_values.get)
-        
         if is_exploration:
             reasoning = f"Exploration: Trying {technique_names[action_idx]} to gather experience"
         else:
+            # Find second best for comparison
+            sorted_indices = sorted(q_values.keys(), key=lambda i: q_values[i], reverse=True)
+            best_idx = sorted_indices[0]
+            second_best_idx = sorted_indices[1] if len(sorted_indices) > 1 else None
+            
             reasoning = f"Based on {self.state_visit_counts[state.to_tuple()]} previous encounters with similar radar: "
-            reasoning += f"{technique_names[action_idx]} (Q={q_values[action_idx]:.1f}) "
-            reasoning += f"is better than {technique_names[top_action]} (Q={q_values[top_action]:.1f})"
+            if action_idx == best_idx and second_best_idx is not None:
+                reasoning += f"{technique_names[action_idx]} (Q={q_values[action_idx]:.1f}) "
+                reasoning += f"is the most effective, better than {technique_names[second_best_idx]} (Q={q_values[second_best_idx]:.1f})"
+            else:
+                reasoning += f"Choosing {technique_names[action_idx]} (Q={q_values[action_idx]:.1f})"
         
         return DecisionExplanation(
             state=state,

@@ -12,6 +12,9 @@ from tactical_dashboard import (
 )
 from jamming_rl_agent import ExplainableQAgent, RadarEnvironment
 import json
+import threading
+import time
+from heartbeat import heartbeat
 from pathlib import Path
 
 # Define base directory explicitly
@@ -271,7 +274,72 @@ def get_statistics():
     return jsonify(state['statistics'])
 
 
+# Simulation state
+simulation_state = {
+    "tick": 0,
+    "last_radar_time": 0
+}
+
+
+def start_background_heartbeat():
+    """Background thread to emit periodic heartbeats and simulation ticks"""
+    def run():
+        while True:
+            simulation_state["tick"] += 1
+            tick = simulation_state["tick"]
+            
+            # Global Simulation Tick Heartbeat
+            heartbeat.emit("SIM", f"Tick {tick}")
+            
+            # Radar Activity
+            heartbeat.emit("RADAR", "Signal generated")
+            
+            # Module Heartbeats (Idle/Monitoring logs)
+            heartbeat.emit("SystemCore", "READY", {"uptime_ticks": tick})
+            
+            # ESM / Signal Analysis Heartbeat
+            heartbeat.emit("ESM", "Analysis idle", {"tick": tick})
+            
+            # AI / Classifier Heartbeat
+            heartbeat.emit("RadarClassifier", "IDLE", {"tick": tick})
+            
+            # RL / AI Agent Heartbeat
+            heartbeat.emit("RL", "Decision skipped (no target)", {"tick": tick})
+            
+            # EA / Electronic Attack Heartbeat
+            heartbeat.emit("ElectronicAttack", "READY", {"tick": tick})
+            
+            # --- DETERMINISTIC INJECTION ---
+            # Inject a "Golden Emitter" every 30 ticks to guarantee downstream data
+            if tick % 30 == 0:
+                print(f"🎯 [SIM] Injecting DETERMINISTIC GOLDEN EMITTER at Tick {tick}")
+                det = dashboard.add_radar_detection(
+                    frequency_band="HIGH",
+                    pulse_width="MEDIUM",
+                    bandwidth="MEDIUM",
+                    power_level="HIGH",
+                    snr_level="STRONG",
+                    is_tracking=True,
+                    detection_confidence=99.0
+                )
+                
+                # Trigger AI analysis immediately for the new detection
+                if det:
+                    dashboard.get_ai_recommendation(det)
+                
+                # Also auto-approve to skip manual step if it matches threshold
+                dashboard.auto_approve_actions()
+            
+            time.sleep(5)  # Faster tick rate for better UI visibility
+            
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+
+
 if __name__ == '__main__':
+    # Start heartbeat thread
+    start_background_heartbeat()
+    
     print("""
 ╔════════════════════════════════════════════════════════════════╗
 ║         Tactical EW Dashboard Server Starting                 ║

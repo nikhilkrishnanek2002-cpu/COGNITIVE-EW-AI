@@ -17,6 +17,7 @@ from scipy.signal import windows
 from dataclasses import dataclass
 from typing import Tuple, Dict, List, Optional
 import warnings
+from heartbeat import heartbeat
 
 
 # ============================================================================
@@ -199,13 +200,14 @@ class NoiseJammingAttack:
         num_samples = len(noise)
         fft = np.fft.fft(noise)
         
-        # Bandwidth in frequency bins
-        freq_bins = int((bandwidth_mhz / self.sample_rate_mhz) * num_samples)
+        # Bandwidth in frequency bins (minimum 2 bins for DC symmetry)
+        freq_bins = max(2, int((bandwidth_mhz / self.sample_rate_mhz) * num_samples))
         
         # Create rectangular spectrum mask
         mask = np.zeros(num_samples)
-        mask[:freq_bins//2] = 1
-        mask[-freq_bins//2:] = 1
+        half_bins = freq_bins // 2
+        mask[:half_bins] = 1
+        mask[-half_bins:] = 1
         
         fft_shaped = fft * mask
         return np.fft.ifft(fft_shaped)
@@ -473,8 +475,11 @@ class RGPOAttack:
             
             # Radar tries to center gate on strongest return
             # With deception gain, gate pulled toward decoy
+            # Convert dB gain to linear power ratio
+            gain_linear = 10 ** (deception_gain_db / 10)
+            
             pull_strength = 0.2  # How much gate moves per sample (tunable)
-            target_position = (true_range_m + deception_gain_db * decoy_range) / (1 + deception_gain_db)
+            target_position = (true_range_m + gain_linear * decoy_range) / (1 + gain_linear)
             
             gate_position = gate_position + pull_strength * (target_position - gate_position)
             gate_error = abs(gate_position - true_range_m)
@@ -979,6 +984,9 @@ class ElectronicAttackManager:
         Returns:
             Dict with results from each attack
         """
+        # Emit heartbeat
+        heartbeat.emit("ElectronicAttack", "JAMMING", {"techniques": attack_types})
+        
         results = {
             "attacks": [],
             "combined_effect": None

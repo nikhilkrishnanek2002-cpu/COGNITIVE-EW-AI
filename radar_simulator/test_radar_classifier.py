@@ -137,7 +137,7 @@ def test_failure_case_analysis():
     print(f"Uncertain predictions: {np.sum(uncertain)}/{len(uncertain)} ({np.sum(uncertain)/len(uncertain)*100:.1f}%)")
     
     # Test SNR-limited detection
-    snr_limited = FailureCaseAnalyzer.identify_snr_limited_cases(X[150:], threshold=5.0)
+    snr_limited = FailureCaseAnalyzer.identify_snr_limited_cases(X[150:], snr_threshold=5.0)
     print(f"SNR-limited cases: {np.sum(snr_limited)}/{len(snr_limited)} ({np.sum(snr_limited)/len(snr_limited)*100:.1f}%)")
     
     # Test feature saturation

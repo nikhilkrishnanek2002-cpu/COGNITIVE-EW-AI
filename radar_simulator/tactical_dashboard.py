@@ -9,6 +9,7 @@ from enum import Enum
 from datetime import datetime
 import json
 import warnings
+from heartbeat import heartbeat
 from config_utils import ConfigLoader
 from jamming_rl_agent import (
     ExplainableQAgent, 
@@ -128,6 +129,9 @@ class TacticalDashboard:
         self.auto_approve_threshold = auto_approve_threshold
         self.max_detections = max_detections
         
+        # Register dashboard as a heartbeat listener
+        heartbeat.register_listener(self._handle_heartbeat)
+        
         # Detection and decision tracking
         self.detections: Dict[str, RadarDetection] = {}
         self.recommendations: Dict[str, AIRecommendation] = {}
@@ -138,6 +142,7 @@ class TacticalDashboard:
         self.detection_counter = 0
         self.recommendation_counter = 0
         self.action_counter = 0
+        self.current_tick = 0
     
     def log_event(self, event_type: str, details: Dict):
         """Log event to timeline"""
@@ -234,7 +239,8 @@ class TacticalDashboard:
         radar_state = self._get_radar_state(detection)
         
         # Get recommendation from agent
-        technique, explanation = self.agent.select_action(radar_state)
+        action, explanation = self.agent.select_action(radar_state)
+        technique_name = action.technique.name
         
         # Get top alternatives
         recommendations = self.agent.get_state_recommendations(
@@ -251,7 +257,7 @@ class TacticalDashboard:
             recommendation_id=recommendation_id,
             detection_id=detection.detection_id,
             timestamp=datetime.now().isoformat(),
-            recommended_technique=str(technique),
+            recommended_technique=technique_name,
             confidence=explanation.confidence if explanation else 0.0,
             q_values={
                 str(t): float(q) 
@@ -266,7 +272,7 @@ class TacticalDashboard:
         self.log_event('ai_recommendation', {
             'recommendation_id': recommendation_id,
             'detection_id': detection.detection_id,
-            'technique': str(technique),
+            'technique': technique_name,
             'confidence': recommendation.confidence,
             'auto_approve_eligible': recommendation.confidence >= self.auto_approve_threshold
         })
@@ -494,7 +500,8 @@ class TacticalDashboard:
             'threat_levels': self._count_threat_levels(),
             'technique_usage': self._count_technique_usage(),
             'average_confidence': self._calculate_average_confidence(),
-            'auto_approve_threshold': self.auto_approve_threshold
+            'auto_approve_threshold': self.auto_approve_threshold,
+            'tick': self.current_tick
         }
         
         return {
@@ -570,11 +577,11 @@ class TacticalDashboard:
         snr_map = {"WEAK": 0, "MEDIUM": 1, "STRONG": 2}
         
         return RadarState(
-            frequency_band=freq_map.get(detection.frequency_band, 1),
-            pulse_width=pw_map.get(detection.pulse_width, 1),
-            bandwidth=bw_map.get(detection.bandwidth, 1),
-            power_level=pwr_map.get(detection.power_level, 1),
-            snr_level=snr_map.get(detection.snr_level, 1),
+            frequency_band=freq_map.get(detection.frequency_band.upper(), 1),
+            pulse_width=pw_map.get(detection.pulse_width.upper(), 1),
+            bandwidth=bw_map.get(detection.bandwidth.upper(), 1),
+            power_level=pwr_map.get(detection.power_level.upper(), 1),
+            snr_level=snr_map.get(detection.snr_level.upper(), 1),
             is_tracking=detection.is_tracking
         )
     
@@ -640,9 +647,20 @@ class TacticalDashboard:
         if not self.recommendations:
             return 0.0
         
-        total = sum(rec.confidence for rec in self.recommendations.values())
-        return total / len(self.recommendations)
-
+    def _handle_heartbeat(self, module_name: str, status: str, timestamp: str):
+        """Handle incoming heartbeat from any module"""
+        self.log_event('heartbeat', {
+            'module': module_name,
+            'status': status,
+            'timestamp': timestamp
+        })
+        
+        # Track simulation tick
+        if module_name == "SIM" and status.upper().startswith("TICK "):
+            try:
+                self.current_tick = int(status.split(" ")[1])
+            except (IndexError, ValueError):
+                pass
 
 def format_recommendation_for_display(rec: AIRecommendation) -> Dict:
     """Format recommendation for UI display"""

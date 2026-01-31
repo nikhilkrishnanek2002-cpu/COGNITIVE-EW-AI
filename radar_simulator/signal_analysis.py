@@ -54,6 +54,7 @@ from typing import Tuple, Dict, List, Optional
 from scipy import signal, stats
 from scipy.fftpack import fft, fftfreq
 import warnings
+from heartbeat import heartbeat
 
 
 class CarrierFrequencyEstimator:
@@ -266,9 +267,10 @@ class PRIExtractor:
         Args:
             max_pri_time: Maximum expected PRI in seconds
         
-        Returns:
-            (autocorr, lags, pri_value)
         """
+        # Emit heartbeat
+        heartbeat.emit("SignalAnalysis", "EXTRACTING_PRI", {"max_pri": max_pri_time})
+        
         # Compute envelope
         envelope = np.abs(self.signal)
         
@@ -378,13 +380,37 @@ class PRIExtractor:
         if len(peak_times) < 3:
             return np.array([]), np.array([]), 0
         
-        # Create pulse train (1 at pulse times, 0 elsewhere)
-        pulse_indices = (peak_times * self.fs).astype(int)
-        pulse_train = np.zeros(int(np.max(peak_times) * self.fs) + 1)
-        pulse_train[pulse_indices] = 1
+        # Create sparse pulse train (only used for analysis)
+        # Avoid creating massive arrays for long durations
+        max_time = np.max(peak_times)
+        if max_time * self.fs > 1e6: # Limit to 1M samples for safety
+            # If too long, work on a subset or downsample
+            # For PRI, we can just use the intervals directly
+            pass 
         
-        # Welch periodogram
-        frequencies, power = signal.welch(pulse_train, fs=self.fs, nperseg=len(pulse_train)//2)
+        # Robust Welch periodogram on the intervals between peaks
+        pri_samples = np.diff(peak_times)
+        if len(pri_samples) > 0:
+            # PRF is 1/mean_pri
+            mean_pri = np.mean(pri_samples)
+            pri_value = mean_pri
+            # For the periodogram return, we'll provide a simplified one 
+            # or skip the large array creation if not needed.
+            # Fix: only create pulse train for short segments
+            duration_to_model = min(max_time, 1000 / (1/mean_pri + 1e-10)) # Max 1000 pulses
+            num_samples = int(duration_to_model * self.fs) + 1
+            if num_samples > 1e6:
+                num_samples = 1_000_000
+                duration_to_model = num_samples / self.fs
+            
+            pulse_train = np.zeros(num_samples)
+            valid_peaks = peak_times[peak_times <= duration_to_model]
+            pulse_indices = (valid_peaks * self.fs).astype(int)
+            pulse_train[pulse_indices] = 1
+            
+            frequencies, power = signal.welch(pulse_train, fs=self.fs, nperseg=min(len(pulse_train)//2, 4096))
+        else:
+            return np.array([]), np.array([]), 0
         
         # Find peak (excluding DC)
         power_copy = power.copy()
@@ -485,28 +511,37 @@ class PulseWidthEstimator:
         Returns:
             (pulse_width, envelope)
         """
-        # Envelope
+        # Envelope smoothing to handle noise spikes
         if np.iscomplexobj(self.signal):
             envelope = np.abs(self.signal)
         else:
             analytic = signal.hilbert(self.signal)
             envelope = np.abs(analytic)
         
-        # Find peak
-        peak_idx = np.argmax(envelope)
-        peak_value = envelope[peak_idx]
+        # Smooth envelope with a small moving average (5 samples)
+        # This prevents single noise spikes from setting the threshold too high
+        kernel_size = 5
+        kernel = np.ones(kernel_size) / kernel_size
+        smoothed_envelope = np.convolve(envelope, kernel, mode='same')
+        
+        # Find peak in smoothed envelope
+        peak_idx = np.argmax(smoothed_envelope)
+        
+        # Estimate peak value more robustly (mean of top 10% in the immediate vicinity)
+        vicinity = smoothed_envelope[max(0, peak_idx-20):min(len(envelope), peak_idx+20)]
+        peak_value = np.percentile(vicinity, 95) # 95th percentile is robust to single outliers
         
         # -3dB level
         half_power_level = peak_value / np.sqrt(2)
         
-        # Find rising edge -3dB crossing
+        # Find rising edge -3dB crossing (using smoothed envelope for stability)
         rising_idx = peak_idx
-        while rising_idx > 0 and envelope[rising_idx] > half_power_level:
+        while rising_idx > 0 and smoothed_envelope[rising_idx] > half_power_level:
             rising_idx -= 1
         
         # Find falling edge -3dB crossing
         falling_idx = peak_idx
-        while falling_idx < len(envelope) - 1 and envelope[falling_idx] > half_power_level:
+        while falling_idx < len(smoothed_envelope) - 1 and smoothed_envelope[falling_idx] > half_power_level:
             falling_idx += 1
         
         # Pulse width in time
@@ -764,11 +799,19 @@ class ModulationDetector:
         # Get jump magnitudes
         jump_mags = np.abs(phase_diff[large_jumps])
         
-        # BPSK has jumps around π
+        # PSK has jumps around π (for BPSK)
         is_bpsk = np.any(np.abs(jump_mags - np.pi) < 0.5)
-        is_psk = len(jump_mags) > 10  # Threshold for detecting pattern
         
-        confidence = len(jump_mags) / len(phase_diff)
+        # Confidence should be based on jump frequency relative to pulse density
+        # or just the presence of clear jumps.
+        # Improvement: Confidence based on the consistency of jump magnitudes
+        if len(jump_mags) > 2:
+            jump_std = np.std(jump_mags)
+            confidence = 1.0 / (1.0 + jump_std) # Higher confidence if all jumps are similar size (e.g. all 180°)
+        else:
+            confidence = 0.1
+            
+        is_psk = len(jump_mags) > 5 and confidence > 0.5
         
         return is_psk, jump_mags.tolist(), confidence
     

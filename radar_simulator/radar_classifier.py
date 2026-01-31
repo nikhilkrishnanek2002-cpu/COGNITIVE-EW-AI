@@ -56,6 +56,7 @@ from dataclasses import dataclass
 from typing import Dict, Tuple, List, Optional, Any
 from enum import Enum
 import warnings
+from heartbeat import heartbeat
 
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler, RobustScaler
@@ -346,20 +347,21 @@ class RadarClassifier:
             features_normalized = self.normalizer.fit_transform(features)
         else:
             self.normalizer = normalizer
-            features_normalized = self.normalizer.transform(features)
+            if not getattr(self.normalizer, 'is_fitted', False):
+                features_normalized = self.normalizer.fit_transform(features)
+            else:
+                features_normalized = self.normalizer.transform(features)
         
         # Convert string labels to integers if needed
-        if isinstance(labels[0], str):
+        if len(labels) > 0 and isinstance(labels[0], str):
             self.classes = np.unique(labels)
             labels_int = np.array([np.where(self.classes == l)[0][0] for l in labels])
         else:
             self.classes = np.unique(labels)
             labels_int = labels
         
-        # First train the base RF on all data
-        self.rf.fit(features_normalized, labels_int)
-        
-        # Then wrap with calibration (uses internal cross-validation)
+        # Wrap with calibration and train
+        # CalibratedClassifierCV will handle the cross-validation and fitting of the base RF
         self.calibrator = CalibratedClassifierCV(
             self.rf,
             method='sigmoid',
@@ -426,6 +428,9 @@ class RadarClassifier:
             - 'accepted': boolean (confidence >= threshold)
             - 'reasoning': string explanation
         """
+        # Emit heartbeat
+        heartbeat.emit("RadarClassifier", "CLASSIFYING", {"num_samples": len(features) if features.ndim > 1 else 1})
+        
         if features.ndim == 1:
             features = features.reshape(1, -1)
         
@@ -464,7 +469,7 @@ class RadarClassifier:
                 'all_probabilities': {rt: float(p) for rt, p in ranked}
             })
         
-        return results if len(results) > 1 else results[0]
+        return results
     
     def predict_single(self, feature_vector: RadarFeatureVector) -> Dict[str, Any]:
         """
@@ -495,11 +500,20 @@ class RadarClassifier:
             raise ValueError("Classifier not trained.")
         
         # Get RF from calibrator
+        # Since we use cv=5, we have multiple calibrated classifiers
         try:
-            importances = self.calibrator.estimator_.feature_importances_
-        except (AttributeError, IndexError):
-            # Fallback: get from base estimator
-            importances = self.rf.feature_importances_
+            # Average importances across all classifiers in the ensemble
+            all_importances = []
+            for calibrated_classifier in self.calibrator.calibrated_classifiers_:
+                # The base estimator is in .estimator
+                all_importances.append(calibrated_classifier.estimator.feature_importances_)
+            importances = np.mean(all_importances, axis=0)
+        except (AttributeError, IndexError, TypeError):
+            # Fallback for search/prefit or other modes
+            try:
+                importances = self.calibrator.estimator_.feature_importances_
+            except:
+                importances = self.rf.feature_importances_
         
         indices = np.argsort(importances)[::-1][:top_n]
         
