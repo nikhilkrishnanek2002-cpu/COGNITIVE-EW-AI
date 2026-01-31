@@ -21,6 +21,7 @@ class JammingTechnique(Enum):
     VGPO = 3
     DRFM = 4
     COMPOSITE = 5
+    SILENCE = 6
 
 
 class RadarCharacteristic(Enum):
@@ -116,7 +117,7 @@ class JammingOutcome:
     velocity_error_ms: float    # Velocity gate error
     jam_effective: bool         # Was jamming effective?
     
-    def calculate_reward(self, baseline_snr_db: float = 15) -> float:
+    def calculate_reward(self, baseline_snr_db: float = 15, technique: JammingTechnique = None) -> float:
         """
         Calculate reward based on outcome
         Explainable: reward directly tied to observable metrics
@@ -124,6 +125,15 @@ class JammingOutcome:
         reward = 0.0
         config = ConfigLoader.get_config().get("ai_agent", {}).get("rewards", {})
         
+        # --- PHASE 10: REWARD SHAPING ---
+        # Penalize inaction (Silence when radar is tracking)
+        is_silent = technique == JammingTechnique.SILENCE
+        if is_silent:
+            reward += config.get("inaction_penalty", -20.0)
+        else:
+            # Reward engagement (any active EW engagement against a threat)
+            reward += config.get("engagement_reward", 5.0)
+
         # Tracking loss is highest reward (primary objective)
         if self.tracking_loss:
             reward += config.get("tracking_loss", 50.0)
@@ -139,8 +149,8 @@ class JammingOutcome:
         if self.velocity_error_ms > config.get("velocity_error_threshold", 20.0):
             reward += config.get("velocity_error_reward", 10.0)
         
-        # Small penalty if jamming ineffective
-        if not self.jam_effective:
+        # Small penalty if jamming ineffective (and not silent)
+        if not self.jam_effective and not is_silent:
             reward += config.get("ineffective_penalty", -5.0)
         
         return reward
@@ -193,7 +203,8 @@ class ExplainableQAgent:
     """
     
     def __init__(self, learning_rate: float = 0.1, discount_factor: float = 0.95,
-                 exploration_rate: float = 0.3, exploration_decay: float = 0.995):
+                 exploration_rate: float = 0.3, exploration_decay: float = 0.995,
+                 exploration_min: float = 0.05):
         """
         Initialize the Q-learning agent
         
@@ -202,6 +213,7 @@ class ExplainableQAgent:
             discount_factor: How much to value future rewards (0-1)
             exploration_rate: Initial probability of random action (0-1)
             exploration_decay: Decay rate for exploration over time
+            exploration_min: Minimum exploration rate (Phase 10)
         """
         # Q-table: state -> action -> expected reward
         self.q_table: Dict[tuple, Dict[int, float]] = {}
@@ -211,12 +223,13 @@ class ExplainableQAgent:
         self.discount_factor = discount_factor
         self.exploration_rate = exploration_rate
         self.exploration_decay = exploration_decay
+        self.exploration_min = exploration_min
         self.initial_exploration = exploration_rate
         
         # Statistics
         self.episode_count = 0
         self.state_visit_counts: Dict[tuple, int] = {}
-        self.action_success_rates: Dict[int, List[bool]] = {i: [] for i in range(6)}
+        self.action_success_rates: Dict[int, List[bool]] = {i: [] for i in range(len(JammingTechnique))}
         self.training_history = []
     
     def _initialize_state(self, state: RadarState):
@@ -229,7 +242,7 @@ class ExplainableQAgent:
                 int(k): float(v) for k, v in config.items()
             }
             # Fallback if config misses any action
-            for i in range(6):
+            for i in range(len(JammingTechnique)):
                 if i not in self.q_table[state_key]:
                     self.q_table[state_key][i] = 20.0
             
@@ -254,10 +267,9 @@ class ExplainableQAgent:
         # Get Q-values for all actions in this state
         q_values = self.q_table[state_key]
         
-        # Epsilon-greedy action selection
         if training and np.random.random() < self.exploration_rate:
             # Exploration: random action
-            action_idx = np.random.randint(0, 6)
+            action_idx = np.random.randint(0, len(JammingTechnique))
             is_exploration = True
         else:
             # Exploitation: best action according to Q-table
@@ -337,8 +349,8 @@ class ExplainableQAgent:
         state_key = state.to_tuple()
         action_idx = action.value  # Enum value directly
         
-        # Calculate reward
-        reward = outcome.calculate_reward()
+        # Calculate reward (Phase 10: pass technique for specialized rewards)
+        reward = outcome.calculate_reward(technique=action)
         
         # Q-learning update rule
         current_q = self.q_table[state_key][action_idx]
@@ -356,8 +368,8 @@ class ExplainableQAgent:
         # Track success rate for this action
         self.action_success_rates[action_idx].append(outcome.jam_effective)
         
-        # Decay exploration rate
-        self.exploration_rate *= self.exploration_decay
+        # Decay exploration rate (Phase 10: enforce minimum)
+        self.exploration_rate = max(self.exploration_min, self.exploration_rate * self.exploration_decay)
         
         # Track training
         self.episode_count += 1
@@ -388,7 +400,7 @@ class ExplainableQAgent:
         
         # Sort by Q-value
         sorted_actions = sorted(
-            [(JammingTechnique(i).name, q_values[i]) for i in range(6)],
+            [(JammingTechnique(i).name, q_values[i]) for i in range(len(JammingTechnique))],
             key=lambda x: x[1],
             reverse=True
         )
@@ -422,11 +434,12 @@ class ExplainableQAgent:
             freq, pw, bw, pwr, snr, tracking = state_key
             state_str = f"Freq:{['L','M','H'][freq]} PW:{['S','M','L'][pw]} BW:{['N','M','W'][bw]} Pwr:{['L','M','H'][pwr]} SNR:{['W','M','S'][snr]} Track:{bool(tracking)}"
             
-            q_values = {technique_names[i]: float(self.q_table[state_key][i]) for i in range(6)}
+            q_values = {technique_names[i]: float(self.q_table[state_key][i]) for i in range(len(JammingTechnique))}
+            best_action_idx = max(range(len(JammingTechnique)), key=lambda i: q_values[technique_names[i]])
             knowledge['q_table_summary'][state_str] = {
                 'visits': visits,
                 'q_values': q_values,
-                'best_action': technique_names[max(range(6), key=lambda i: q_values[technique_names[i]])]
+                'best_action': technique_names[best_action_idx]
             }
         
         return knowledge
@@ -510,7 +523,8 @@ class RadarEnvironment:
             JammingTechnique.RGPO: 0.55,
             JammingTechnique.VGPO: 0.50,
             JammingTechnique.DRFM: 0.65,
-            JammingTechnique.COMPOSITE: 0.75
+            JammingTechnique.COMPOSITE: 0.75,
+            JammingTechnique.SILENCE: 0.0  # Phase 10: Silence is 0 effective
         }
         
         base_eff = technique_effectiveness[action.technique]

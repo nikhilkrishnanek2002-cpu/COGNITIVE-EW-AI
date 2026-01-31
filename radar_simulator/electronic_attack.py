@@ -289,7 +289,8 @@ class DeceptiveJammingAttack:
         # Rectangular pulse with raised cosine edges
         try:
             window = windows.tukey(num_samples, alpha=0.2)
-        except:
+        except Exception as e:
+            print(f"⚠️ [EA] Tukey window failed, falling back to Hamming: {str(e)}")
             window = windows.hamming(num_samples)
         pulse = window * np.exp(1j * 2 * np.pi * np.random.rand())
         
@@ -596,7 +597,8 @@ class VGPOAttack:
         # Rectangular pulse
         try:
             window = windows.tukey(num_samples, alpha=0.2)
-        except:
+        except Exception as e:
+            print(f"⚠️ [EA] Tukey window failed in Doppler shift, falling back to Hamming: {str(e)}")
             window = windows.hamming(num_samples)
         pulse = window * np.exp(1j * 2 * np.pi * np.random.rand())
         

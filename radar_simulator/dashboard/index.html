@@ -17,6 +17,10 @@
                 <p>Human-in-the-Loop Electronic Warfare Control System</p>
             </div>
             <div class="header-status">
+                <div id="debugIndicator" class="debug-indicator hidden">
+                    <span class="pulse-dot"></span>
+                    DEBUG MODE
+                </div>
                 <span class="status-indicator" id="statusIndicator">● ACTIVE</span>
                 <span class="timestamp" id="timestamp"></span>
                 <span class="tick-counter" id="tickCounter">TICK: 0</span>
@@ -350,6 +354,15 @@
                     <button type="button" class="btn btn-secondary modal-cancel">Close</button>
                 </div>
             </div>
+        </div>
+
+        <!-- Debug Overlay -->
+        <div id="debugPanel" class="debug-panel">
+            <div class="debug-header">
+                <h3>RAW LIVE DATA</h3>
+                <button onclick="document.getElementById('debugPanel').classList.toggle('minimized')">_</button>
+            </div>
+            <pre id="debugOverlay"></pre>
         </div>
 
         <script src="{{ url_for('static', filename='script.js') }}"></script>

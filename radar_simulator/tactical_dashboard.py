@@ -438,8 +438,66 @@ class TacticalDashboard:
             'actions_stopped': stopped_count,
             'timestamp': datetime.now().isoformat()
         })
+        heartbeat.emit("TacticalDashboard", "EMERGENCY_STOP", {"stopped_count": stopped_count})
         
         return stopped_count
+
+    def guarantee_ew_activation(self) -> List[ExecutedAction]:
+        """
+        Ensure at least one EW technique is active if radars are detected.
+        Fills the gap between detection and manual/AI approval.
+        """
+        new_actions = []
+        if not self.detections:
+            return new_actions
+
+        # Check if we already have any active EW
+        any_active = any(a.status == "EXECUTING" for a in self.actions.values())
+        
+        if not any_active:
+            # If no active EW, pick the highest threat detection and activate "Safe Default"
+            highest_threat_det = None
+            max_threat_score = -1
+            
+            threat_scores = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+            
+            for det in self.detections.values():
+                score = threat_scores.get(det.threat_level, 0)
+                if score > max_threat_score:
+                    max_threat_score = score
+                    highest_threat_det = det
+            
+            if highest_threat_det:
+                # Force a "Safe Default" action: Wideband Noise Jamming
+                # This ensures the pipeline is never empty while threats exist
+                self.action_counter += 1
+                action_id = f"ACT-{self.action_counter:06d}-AUTO"
+                
+                power_dbm = self._get_power_for_threat(highest_threat_det.threat_level)
+                duration_us = self._get_duration_for_threat(highest_threat_det.threat_level)
+                
+                action = ExecutedAction(
+                    action_id=action_id,
+                    detection_id=highest_threat_det.detection_id,
+                    recommendation_id="GUARANTEED_AUTO",
+                    timestamp=datetime.now().isoformat(),
+                    technique="Noise Jamming", # Safe default
+                    power_dbm=power_dbm,
+                    duration_us=duration_us,
+                    approved_by="SYSTEM_GUARANTEE",
+                    approval_timestamp=datetime.now().isoformat(),
+                    status="EXECUTING"
+                )
+                
+                self.actions[action_id] = action
+                new_actions.append(action)
+                
+                heartbeat.emit("TacticalDashboard", "GUARANTEED_ACTIVATION", {
+                    "detection_id": highest_threat_det.detection_id,
+                    "technique": "Noise Jamming"
+                })
+                
+        return new_actions
     
     def get_dashboard_state(self) -> Dict:
         """
@@ -610,16 +668,28 @@ class TacticalDashboard:
             return ThreatLevel.LOW.value
     
     def _get_power_for_threat(self, threat_level: str) -> float:
-        """Get jamming power based on threat level from config"""
+        """Get jamming power with physical clamping (-10 to 60 dBm)"""
         config = ConfigLoader.get_config().get("tactical_operations", {})
         power_map = config.get("jamming_power_dbm", {})
-        return power_map.get(threat_level.lower(), 10.0)
+        power = power_map.get(threat_level.lower(), 10.0)
+        
+        # --- PHYSICAL CLAMPING ---
+        clamped_power = max(-10.0, min(60.0, power))
+        if clamped_power != power:
+            warnings.warn(f"Jamming power {power} dBm clamped to {clamped_power} dBm for physical safety.")
+        return clamped_power
     
     def _get_duration_for_threat(self, threat_level: str) -> float:
-        """Get jamming duration based on threat level from config"""
+        """Get jamming duration with physical clamping (1 to 5000 µs)"""
         config = ConfigLoader.get_config().get("tactical_operations", {})
         duration_map = config.get("jamming_duration_us", {})
-        return duration_map.get(threat_level.lower(), 20.0)
+        duration = duration_map.get(threat_level.lower(), 20.0)
+        
+        # --- PHYSICAL CLAMPING ---
+        clamped_duration = max(1.0, min(5000.0, duration))
+        if clamped_duration != duration:
+            warnings.warn(f"Jamming duration {duration} µs clamped to {clamped_duration} µs for physical safety.")
+        return clamped_duration
     
     def _count_threat_levels(self) -> Dict[str, int]:
         """Count detections by threat level"""

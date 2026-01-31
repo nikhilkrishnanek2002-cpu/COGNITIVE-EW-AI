@@ -95,7 +95,7 @@ class RadarFeatureVector:
     signal_to_noise_ratio: float     # dB (estimated)
     
     def to_vector(self) -> np.ndarray:
-        """Convert to normalized feature vector for ML."""
+        """Convert to raw feature vector."""
         return np.array([
             self.carrier_freq,
             self.carrier_freq_std,
@@ -113,6 +113,58 @@ class RadarFeatureVector:
             self.pri_jitter_detection,
             self.signal_to_noise_ratio,
         ], dtype=np.float32)
+
+    def validate(self) -> Tuple[bool, List[str]]:
+        """
+        Validate feature values against physical constraints.
+        Returns (is_valid, list_of_errors).
+        """
+        errors = []
+        ranges = self.feature_ranges()
+        
+        # Check for NaN or Inf
+        vector = self.to_vector()
+        if np.any(np.isnan(vector)):
+            errors.append("Vector contains NaN values")
+        if np.any(np.isinf(vector)):
+            errors.append("Vector contains Inf values")
+            
+        # Physical range checks
+        if not (ranges['carrier_freq'][0] <= self.carrier_freq <= ranges['carrier_freq'][1]):
+            errors.append(f"Carrier Frequency {self.carrier_freq} MHz out of range")
+        
+        if self.pri_mean <= 0:
+            errors.append(f"Invalid PRI Mean: {self.pri_mean}")
+            
+        if self.pulse_width_mean <= 0:
+            errors.append(f"Invalid Pulse Width Mean: {self.pulse_width_mean}")
+            
+        if not (0 <= self.modulation_confidence <= 1):
+            errors.append(f"Invalid Modulation Confidence: {self.modulation_confidence}")
+
+        return len(errors) == 0, errors
+
+    def normalize(self) -> np.ndarray:
+        """
+        Explicit normalization logic for standalone use.
+        Scales features to [0, 1] based on typical physical ranges.
+        """
+        ranges = self.feature_ranges()
+        vector = self.to_vector()
+        normalized = np.zeros_like(vector)
+        
+        features = self.feature_names()
+        for i, name in enumerate(features):
+            if name in ranges:
+                min_val, max_val = ranges[name]
+                # Clamp and scale
+                val = np.clip(vector[i], min_val, max_val)
+                normalized[i] = (val - min_val) / (max_val - min_val + 1e-10)
+            else:
+                # Features like modulation_type are already numeric-encoded but not range-fixed
+                normalized[i] = vector[i]
+                
+        return normalized
     
     def _modulation_to_numeric(self) -> float:
         """Convert modulation type to numeric value."""
@@ -449,19 +501,40 @@ class RadarClassifier:
                 reverse=True
             )
             
-            # Generate reasoning
-            if accepted:
+            # --- FALLBACK LOGIC (as requested) ---
+            # Never block the pipeline. If not accepted, use the top prediction anyway
+            # but mark it as a fallback.
+            final_pred = pred
+            if not accepted:
+                # Use SEARCH as a safe fallback if prediction is extremely low confidence (< 10%)
+                # otherwise stick with the most likely (even if below threshold)
+                if max_prob < 0.1:
+                    final_pred = "Search Radar" # Safe default
+                    reasoning = f"LOW_CONFIDENCE_FALLBACK: Assigned default due to extreme ambiguity (Max Conf: {max_prob:.2f})"
+                else:
+                    reasoning = f"LOW_CONFIDENCE_FALLBACK: Proceeding with best candidate (Conf: {max_prob:.2f})"
+                
+                # Log uncertainty explicitly via heartbeat
+                heartbeat.emit("RadarClassifier", "UNCERTAINTY_FALLBACK", {
+                    "candidate": pred,
+                    "confidence": float(max_prob),
+                    "action": "FORCE_CONTINUE"
+                })
+                print(f"⚠️ RadarClassifier: {reasoning}")
+                
+                # FORCE ACCEPTED to True to prevent blocking downstream
+                accepted = True 
+            else:
+                # Normal high-confidence reasoning
                 if max_prob > 0.9:
                     reasoning = "High confidence identification"
                 elif max_prob > 0.7:
                     reasoning = "Good confidence, but alternatives exist"
                 else:
-                    reasoning = "Marginal confidence, recommend review"
-            else:
-                reasoning = f"Below confidence threshold ({self.confidence_threshold})"
+                    reasoning = "Marginal confidence, identification accepted"
             
             results.append({
-                'primary': pred,
+                'primary': final_pred,
                 'confidence': float(max_prob),
                 'alternatives': [(rt, float(p)) for rt, p in ranked[1:3]],
                 'accepted': bool(accepted),
@@ -508,11 +581,13 @@ class RadarClassifier:
                 # The base estimator is in .estimator
                 all_importances.append(calibrated_classifier.estimator.feature_importances_)
             importances = np.mean(all_importances, axis=0)
-        except (AttributeError, IndexError, TypeError):
+        except (AttributeError, IndexError, TypeError) as e:
             # Fallback for search/prefit or other modes
+            print(f"ℹ️ [CLASSIFIER] Feature importance fallback 1: {str(e)}")
             try:
                 importances = self.calibrator.estimator_.feature_importances_
-            except:
+            except Exception as e2:
+                print(f"⚠️ [CLASSIFIER] Feature importance fallback 2 (Emergency): {str(e2)}")
                 importances = self.rf.feature_importances_
         
         indices = np.argsort(importances)[::-1][:top_n]

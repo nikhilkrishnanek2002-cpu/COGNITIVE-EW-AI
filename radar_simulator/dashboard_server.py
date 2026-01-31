@@ -26,6 +26,7 @@ app = Flask(__name__,
             static_folder=str(DASHBOARD_DIR),
             static_url_path='/static')
 CORS(app)
+DEBUG_MODE = True  # Phase 13: Debug Output Mode
 
 # Initialize dashboard
 agent = ExplainableQAgent()
@@ -47,6 +48,7 @@ def index():
 def get_dashboard():
     """Get current dashboard state"""
     state = dashboard.get_dashboard_state()
+    state['debug_mode'] = DEBUG_MODE
     return jsonify(state)
 
 
@@ -76,6 +78,7 @@ def detect_radar():
         })
     
     except Exception as e:
+        print(f"❌ [REST_API] Error in /api/radar/detect: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': str(e)
@@ -106,6 +109,7 @@ def approve_action():
             }), 404
     
     except Exception as e:
+        print(f"❌ [REST_API] Error in /api/action/approve: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': str(e)
@@ -132,6 +136,7 @@ def reject_action():
             }), 404
     
     except Exception as e:
+        print(f"❌ [REST_API] Error in /api/action/reject: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': str(e)
@@ -158,6 +163,7 @@ def complete_action():
             }), 404
     
     except Exception as e:
+        print(f"❌ [REST_API] Error in /api/action/complete: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': str(e)
@@ -180,6 +186,7 @@ def auto_approve_all():
         })
     
     except Exception as e:
+        print(f"❌ [REST_API] Error in /api/action/auto-approve: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': str(e)
@@ -261,6 +268,7 @@ def emergency_stop():
             'actions_stopped': count
         })
     except Exception as e:
+        print(f"❌ [REST_API] Error in /api/system/emergency-stop: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': str(e)
@@ -275,62 +283,98 @@ def get_statistics():
 
 
 # Simulation state
-simulation_state = {
-    "tick": 0,
-    "last_radar_time": 0
-}
-
+from heartbeat import sim_clock
+from deterministic_emitter import deterministic_emitter
 
 def start_background_heartbeat():
     """Background thread to emit periodic heartbeats and simulation ticks"""
     def run():
         while True:
-            simulation_state["tick"] += 1
-            tick = simulation_state["tick"]
-            
-            # Global Simulation Tick Heartbeat
-            heartbeat.emit("SIM", f"Tick {tick}")
-            
-            # Radar Activity
-            heartbeat.emit("RADAR", "Signal generated")
-            
-            # Module Heartbeats (Idle/Monitoring logs)
-            heartbeat.emit("SystemCore", "READY", {"uptime_ticks": tick})
-            
-            # ESM / Signal Analysis Heartbeat
-            heartbeat.emit("ESM", "Analysis idle", {"tick": tick})
-            
-            # AI / Classifier Heartbeat
-            heartbeat.emit("RadarClassifier", "IDLE", {"tick": tick})
-            
-            # RL / AI Agent Heartbeat
-            heartbeat.emit("RL", "Decision skipped (no target)", {"tick": tick})
-            
-            # EA / Electronic Attack Heartbeat
-            heartbeat.emit("ElectronicAttack", "READY", {"tick": tick})
-            
-            # --- DETERMINISTIC INJECTION ---
-            # Inject a "Golden Emitter" every 30 ticks to guarantee downstream data
-            if tick % 30 == 0:
-                print(f"🎯 [SIM] Injecting DETERMINISTIC GOLDEN EMITTER at Tick {tick}")
-                det = dashboard.add_radar_detection(
-                    frequency_band="HIGH",
-                    pulse_width="MEDIUM",
-                    bandwidth="MEDIUM",
-                    power_level="HIGH",
-                    snr_level="STRONG",
-                    is_tracking=True,
-                    detection_confidence=99.0
-                )
+            try:
+                # Advance simulation clock (emits SIM TICK heartbeat)
+                tick = sim_clock.tick()
                 
-                # Trigger AI analysis immediately for the new detection
-                if det:
-                    dashboard.get_ai_recommendation(det)
+                # Mandatory Module Heartbeats (as requested: log every tick)
+                # These prove each module is active and monitoring
                 
-                # Also auto-approve to skip manual step if it matches threshold
-                dashboard.auto_approve_actions()
+                # Radar / Environment
+                heartbeat.emit("RADAR", "Signal environment active")
+                
+                # ESM / Signal Analysis
+                heartbeat.emit("ESM", "Analysis idle (monitoring)", {"tick": tick})
+                
+                # Classifier
+                heartbeat.emit("RadarClassifier", "IDLE (waiting for detection)", {"tick": tick})
+                
+                # RL / AI Agent 
+                heartbeat.emit("RL", "Decision skipped (no threat)", {"tick": tick})
+                
+                # EA / Electronic Attack
+                # --- GUARANTEED ACTIVATION & LOGGING (as requested) ---
+                dashboard.guarantee_ew_activation()
+                
+                active_actions = [a for a in dashboard.actions.values() if a.status == "EXECUTING"]
+                if active_actions:
+                    techniques = [a.technique for a in active_actions]
+                    heartbeat.emit("ElectronicAttack", "JAMMING_ACTIVE", {
+                        "tick": tick,
+                        "techniques": techniques,
+                        "count": len(techniques),
+                        "latest": {
+                            "technique": active_actions[-1].technique,
+                            "power_dbm": active_actions[-1].power_dbm,
+                            "duration_us": active_actions[-1].duration_us
+                        }
+                    })
+                    print(f"📡 [SIM] ACTIVE_JAMMING: {', '.join(techniques)} at Tick {tick}")
+                else:
+                    heartbeat.emit("ElectronicAttack", "READY (standby)", {"tick": tick})
+                
+                # --- PHYSICAL DETERMINISTIC INJECTION (ALWAYS-ON) ---
+                # Guarantee valid physical input for ELINT modules
+                emitter_result = deterministic_emitter.generate_and_analyze()
+                
+                # --- DETERMINISTIC INJECTION ---
+                # Only trigger AI if physical validation passed
+                if emitter_result and emitter_result.get("is_valid"):
+                    # (Optional: In future we could link emitter_result to a recommendation)
+                    pass
+                else:
+                    # Log that AI was skipped for this tick
+                    heartbeat.emit("SystemCore", "ELINT_VALIDATION_FAILED", {"action": "SKIPPING_AI_PIPELINE"})
+                # Inject a "Golden Emitter" every 30 ticks to guarantee downstream data
+                if tick % 30 == 0:
+                    print(f"🎯 [SIM] Injecting DETERMINISTIC GOLDEN EMITTER at Tick {tick}")
+                    det = dashboard.add_radar_detection(
+                        frequency_band="HIGH",
+                        pulse_width="MEDIUM",
+                        bandwidth="MEDIUM",
+                        power_level="HIGH",
+                        snr_level="STRONG",
+                        is_tracking=True,
+                        detection_confidence=99.0
+                    )
+                    
+                    # Trigger AI analysis immediately for the new detection
+                    if det:
+                        dashboard.get_ai_recommendation(det)
+                    
+                    # Also auto-approve to skip manual step if it matches threshold
+                    dashboard.auto_approve_actions()
+                
+                # --- PHASE 13: DEBUG VERBOSE LOGGING ---
+                if DEBUG_MODE:
+                    print(f"DEBUG: Tick {tick} - Detections: {len(dashboard.detections)}, Recs: {len(dashboard.recommendations)}, Actions: {len(dashboard.actions)}")
+                    # Print latest recommendation if exists
+                    if dashboard.recommendations:
+                        latest_rec = list(dashboard.recommendations.values())[-1]
+                        print(f"DEBUG: [DECISION] Rec for {latest_rec.detection_id}: {latest_rec.technique} (Conf: {latest_rec.confidence_score:.1f}%)")
+            except Exception as e:
+                print(f"❌ [SIM_CORE] Background Simulation Error: {str(e)}")
             
-            time.sleep(5)  # Faster tick rate for better UI visibility
+            # Phase 13: 1 second interval in debug mode
+            interval = 1 if DEBUG_MODE else 5
+            time.sleep(interval)
             
     thread = threading.Thread(target=run, daemon=True)
     thread.start()

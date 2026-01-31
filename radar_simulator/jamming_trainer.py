@@ -53,7 +53,7 @@ class JammingTrainer:
                 # Agent learns from outcome
                 self.agent.update(state, action.technique, outcome, next_state)
                 
-                episode_reward += outcome.calculate_reward()
+                episode_reward += outcome.calculate_reward(technique=action.technique)
                 episode_success = episode_success or outcome.tracking_loss
                 
                 # Log decision
@@ -113,7 +113,7 @@ class JammingTrainer:
                 # Execute action
                 outcome, next_state, done = self.environment.step(action)
                 
-                episode_reward += outcome.calculate_reward()
+                episode_reward += outcome.calculate_reward(technique=action.technique)
                 episode_success = episode_success or outcome.tracking_loss
                 
                 # Track technique usage
@@ -334,7 +334,7 @@ class DecisionTracer:
                     'snr_degradation_db': float(outcome.snr_degradation_db),
                     'range_error_m': float(outcome.range_error_m),
                     'velocity_error_ms': float(outcome.velocity_error_ms),
-                    'reward': float(outcome.calculate_reward())
+                    'reward': float(outcome.calculate_reward(technique=action.technique))
                 }
             }
             decisions.append(decision_record)
@@ -392,6 +392,7 @@ def demonstrate_agent():
     print("\n\nPHASE 2: LEARNING INSIGHTS")
     print("-" * 80)
     analyzer = ExplainabilityAnalyzer(agent)
+    # The analyzer uses agent.export_knowledge() which I just fixed
     analyzer.print_insights()
     
     # Phase 3: Evaluation

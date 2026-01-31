@@ -1906,3 +1906,103 @@ input:checked+.slider:before {
     font-size: 1.2em;
     color: var(--text-muted);
 }
+
+/* ============================================================================
+   DEBUG PANEL
+   ============================================================================ */
+
+.debug-panel {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 350px;
+    max-height: 400px;
+    background: rgba(0, 0, 0, 0.85);
+    border: 1px solid var(--primary);
+    box-shadow: 0 0 20px rgba(0, 210, 255, 0.2);
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--primary);
+    transition: transform 0.3s ease;
+}
+
+.debug-panel.minimized {
+    transform: translateY(calc(100% - 30px));
+}
+
+.debug-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--primary);
+    padding-bottom: 5px;
+    margin-bottom: 5px;
+}
+
+.debug-header h3 {
+    margin: 0;
+    font-size: 10px;
+}
+
+.debug-header button {
+    background: transparent;
+    border: none;
+    color: var(--primary);
+    cursor: pointer;
+    font-weight: bold;
+}
+
+#debugOverlay {
+    overflow: auto;
+    flex: 1;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 0;
+}
+
+/* Phase 13: Debug Indicator */
+.debug-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 61, 0, 0.15);
+    color: #ff3d00;
+    padding: 4px 12px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 61, 0, 0.4);
+    font-weight: bold;
+    font-size: 11px;
+    text-transform: uppercase;
+    margin-right: 15px;
+    box-shadow: 0 0 10px rgba(255, 61, 0, 0.2);
+}
+
+.debug-indicator.hidden {
+    display: none !important;
+}
+
+.pulse-dot {
+    width: 6px;
+    height: 6px;
+    background-color: #ff3d00;
+    border-radius: 50%;
+    animation: debug-pulse 1s infinite alternate;
+}
+
+@keyframes debug-pulse {
+    0% {
+        transform: scale(0.8);
+        opacity: 0.5;
+        box-shadow: 0 0 0 0 rgba(255, 61, 0, 0.7);
+    }
+
+    100% {
+        transform: scale(1.2);
+        opacity: 1;
+        box-shadow: 0 0 8px 2px rgba(255, 61, 0, 0.4);
+    }
+}

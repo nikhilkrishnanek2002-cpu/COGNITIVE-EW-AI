@@ -3,9 +3,9 @@
    ============================================================================ */
 
 const API_BASE = '/api';
-const flashedActions = new Set();
 let currentSelectedRec = null;
 let dashboardRefreshInterval = null;
+let isDebugModeActive = false;
 
 // Tactical Visualizers
 let radarScanner = null;
@@ -27,8 +27,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // Load initial dashboard state
     refreshDashboard();
 
-    // Set up auto-refresh every 2 seconds
-    dashboardRefreshInterval = setInterval(refreshDashboard, 2000);
+    // Set up auto-refresh every 500ms (Live Binding)
+    dashboardRefreshInterval = setInterval(refreshDashboard, 500);
 
     // Update timestamp
     updateTimestamp();
@@ -118,9 +118,39 @@ async function refreshDashboard() {
         const response = await fetch(`${API_BASE}/dashboard`);
         const state = await response.json();
 
+        // Update Debug Overlay (Phase 11: Live Visibility)
+        const debugOverlay = document.getElementById('debugOverlay');
+        if (debugOverlay) {
+            debugOverlay.textContent = JSON.stringify(state, null, 2);
+        }
+
+        // Handle Debug Mode synchronization (Phase 13)
+        handleDebugModeSync(state.debug_mode);
+
         updateDashboardUI(state);
     } catch (error) {
         console.error('Error refreshing dashboard:', error);
+    }
+}
+
+function handleDebugModeSync(apiDebugMode) {
+    const debugIndicator = document.getElementById('debugIndicator');
+
+    // Toggle indicator
+    if (apiDebugMode) {
+        debugIndicator.classList.remove('hidden');
+    } else {
+        debugIndicator.classList.add('hidden');
+    }
+
+    // Adjust refresh rate if it changed
+    if (apiDebugMode !== isDebugModeActive) {
+        console.log(`Debug mode changed: ${apiDebugMode}. Adjusting refresh rate.`);
+        isDebugModeActive = apiDebugMode;
+
+        clearInterval(dashboardRefreshInterval);
+        const newInterval = isDebugModeActive ? 1000 : 500;
+        dashboardRefreshInterval = setInterval(refreshDashboard, newInterval);
     }
 }
 
@@ -436,14 +466,8 @@ function renderExecutedActions(actions) {
         const effectiveness = action.effectiveness !== 'N/A' ?
             parseFloat(action.effectiveness) : 0;
 
-        let flashClass = '';
-        if (action.status === 'COMPLETED' && !flashedActions.has(action.action_id)) {
-            flashedActions.add(action.action_id);
-            flashClass = 'track-break';
-        }
-
         return `
-            <div class="action-card ${flashClass}">
+            <div class="action-card ${action.status === 'COMPLETED' ? 'track-break' : ''}">
                 <div class="action-header">
                     <span class="action-id">${action.action_id}</span>
                     <span class="action-status ${action.status.toLowerCase()}">

@@ -52,5 +52,26 @@ class HeartbeatManager:
                 except Exception as e:
                     print(f"Error notifying heartbeat listener: {e}")
 
-# Global instance for easy access
+class SimulationClock:
+    """
+    Central simulation clock to track ticks and provide a global time reference.
+    """
+    def __init__(self, name: str = "SIM"):
+        self.name = name
+        self.tick_count = 0
+        self.start_time = time.time()
+        
+    def tick(self):
+        """Advance the clock by one tick and emit heartbeat"""
+        self.tick_count += 1
+        heartbeat.emit(self.name, f"Tick {self.tick_count}", {
+            "elapsed_seconds": round(time.time() - self.start_time, 2)
+        })
+        return self.tick_count
+    
+    def get_current_tick(self) -> int:
+        return self.tick_count
+
+# Global instances for easy access
 heartbeat = HeartbeatManager()
+sim_clock = SimulationClock()
