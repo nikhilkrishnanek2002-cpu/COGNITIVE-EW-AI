@@ -8,11 +8,14 @@ from typing import List, Dict, Optional, Tuple
 from enum import Enum
 from datetime import datetime
 import json
+import warnings
+from config_utils import ConfigLoader
 from jamming_rl_agent import (
     ExplainableQAgent, 
     RadarEnvironment, 
     JammingTechnique,
-    DecisionExplanation
+    DecisionExplanation,
+    RadarState
 )
 
 
@@ -161,19 +164,18 @@ class TacticalDashboard:
     ) -> RadarDetection:
         """
         Record new radar detection
-        
-        Args:
-            frequency_band: LOW/MEDIUM/HIGH
-            pulse_width: SHORT/MEDIUM/LONG
-            bandwidth: NARROW/MEDIUM/WIDE
-            power_level: LOW/MEDIUM/HIGH
-            snr_level: WEAK/MEDIUM/STRONG
-            is_tracking: Whether radar is tracking
-            detection_confidence: Detection confidence (0-100%)
-            
-        Returns:
-            RadarDetection object
         """
+        # --- INPUT VALIDATION SAFEGUARDS ---
+        valid_bands = ["LOW", "MEDIUM", "HIGH"]
+        if frequency_band not in valid_bands:
+            warnings.warn(f"Invalid frequency band '{frequency_band}'. Defaulting to MEDIUM.")
+            frequency_band = "MEDIUM"
+        
+        valid_levels = ["LOW", "MEDIUM", "HIGH", "WEAK", "STRONG"] # Combined for simplicity
+        if any(v not in valid_levels for v in [power_level, snr_level]):
+            warnings.warn("Invalid signal levels detected. Potential sensor glitch.")
+        # -----------------------------------
+        
         self.detection_counter += 1
         detection_id = f"DET-{self.detection_counter:06d}"
         
@@ -228,15 +230,8 @@ class TacticalDashboard:
         self.recommendation_counter += 1
         recommendation_id = f"REC-{self.recommendation_counter:06d}"
         
-        # Create state dict for agent
-        radar_state = {
-            'frequency_band': detection.frequency_band,
-            'pulse_width': detection.pulse_width,
-            'bandwidth': detection.bandwidth,
-            'power_level': detection.power_level,
-            'snr_level': detection.snr_level,
-            'is_tracking': detection.is_tracking
-        }
+        # Get radar state object for agent
+        radar_state = self._get_radar_state(detection)
         
         # Get recommendation from agent
         technique, explanation = self.agent.select_action(radar_state)
@@ -416,6 +411,30 @@ class TacticalDashboard:
         
         return True
     
+    def emergency_disengage(self) -> int:
+        """
+        Emergency Stop: Immediately stop all executing actions
+        
+        Returns:
+            Number of actions stopped
+        """
+        stopped_count = 0
+        
+        # Stop all executing actions
+        for action in self.actions.values():
+            if action.status == "EXECUTING":
+                action.status = "STOPPED_EMERGENCY"
+                action.effectiveness = 0.0
+                stopped_count += 1
+        
+        # Log the emergency event
+        self.log_event('emergency_disengage', {
+            'actions_stopped': stopped_count,
+            'timestamp': datetime.now().isoformat()
+        })
+        
+        return stopped_count
+    
     def get_dashboard_state(self) -> Dict:
         """
         Get current dashboard state for UI rendering
@@ -541,73 +560,59 @@ class TacticalDashboard:
     
     # Helper methods
     
-    def _calculate_threat_level(
-        self,
-        frequency_band: str,
-        power_level: str,
-        snr_level: str,
-        is_tracking: bool
-    ) -> str:
-        """Calculate threat level from radar characteristics"""
+    def _get_radar_state(self, detection: RadarDetection) -> RadarState:
+        """Convert RadarDetection strings to RadarState ints for agent"""
+        # Define mappings
+        freq_map = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+        pw_map = {"SHORT": 0, "MEDIUM": 1, "LONG": 2}
+        bw_map = {"NARROW": 0, "MEDIUM": 1, "WIDE": 2}
+        pwr_map = {"LOW": 0, "MEDIUM": 1, "HIGH": 2}
+        snr_map = {"WEAK": 0, "MEDIUM": 1, "STRONG": 2}
+        
+        return RadarState(
+            frequency_band=freq_map.get(detection.frequency_band, 1),
+            pulse_width=pw_map.get(detection.pulse_width, 1),
+            bandwidth=bw_map.get(detection.bandwidth, 1),
+            power_level=pwr_map.get(detection.power_level, 1),
+            snr_level=snr_map.get(detection.snr_level, 1),
+            is_tracking=detection.is_tracking
+        )
+    
+    def _calculate_threat_level(self, frequency_band: str, power_level: str, snr_level: str, is_tracking: bool) -> str:
+        """Calculate threat level from radar characteristics using config weights"""
+        config = ConfigLoader.get_config().get("tactical_operations", {})
+        weights = config.get("threat_weights", {})
+        
         threat_score = 0
+        threat_score += weights.get("frequency", {}).get(frequency_band, 1)
+        threat_score += weights.get("power", {}).get(power_level, 1)
+        threat_score += weights.get("snr", {}).get(snr_level, 1)
         
-        # Frequency band threat
-        if frequency_band == "HIGH":
-            threat_score += 3
-        elif frequency_band == "MEDIUM":
-            threat_score += 2
-        else:
-            threat_score += 1
-        
-        # Power level threat
-        if power_level == "HIGH":
-            threat_score += 3
-        elif power_level == "MEDIUM":
-            threat_score += 2
-        else:
-            threat_score += 1
-        
-        # SNR level threat
-        if snr_level == "STRONG":
-            threat_score += 3
-        elif snr_level == "MEDIUM":
-            threat_score += 2
-        else:
-            threat_score += 1
-        
-        # Tracking is higher threat
         if is_tracking:
-            threat_score += 3
+            threat_score += weights.get("tracking_bonus", 3)
         
-        # Map to threat level
-        if threat_score >= 10:
+        # Map to threat level using config thresholds
+        thresholds = config.get("threat_levels", {})
+        if threat_score >= thresholds.get("CRITICAL", 10):
             return ThreatLevel.CRITICAL.value
-        elif threat_score >= 7:
+        elif threat_score >= thresholds.get("HIGH", 7):
             return ThreatLevel.HIGH.value
-        elif threat_score >= 4:
+        elif threat_score >= thresholds.get("MEDIUM", 4):
             return ThreatLevel.MEDIUM.value
         else:
             return ThreatLevel.LOW.value
     
     def _get_power_for_threat(self, threat_level: str) -> float:
-        """Get jamming power based on threat level"""
-        power_map = {
-            ThreatLevel.CRITICAL.value: 20.0,
-            ThreatLevel.HIGH.value: 15.0,
-            ThreatLevel.MEDIUM.value: 10.0,
-            ThreatLevel.LOW.value: 5.0
-        }
-        return power_map.get(threat_level, 10.0)
+        """Get jamming power based on threat level from config"""
+        config = ConfigLoader.get_config().get("tactical_operations", {})
+        power_map = config.get("jamming_power_dbm", {})
+        return power_map.get(threat_level.lower(), 10.0)
     
     def _get_duration_for_threat(self, threat_level: str) -> float:
-        """Get jamming duration based on threat level"""
-        duration_map = {
-            ThreatLevel.CRITICAL.value: 50.0,
-            ThreatLevel.HIGH.value: 30.0,
-            ThreatLevel.MEDIUM.value: 20.0,
-            ThreatLevel.LOW.value: 10.0
-        }
-        return duration_map.get(threat_level, 20.0)
+        """Get jamming duration based on threat level from config"""
+        config = ConfigLoader.get_config().get("tactical_operations", {})
+        duration_map = config.get("jamming_duration_us", {})
+        return duration_map.get(threat_level.lower(), 20.0)
     
     def _count_threat_levels(self) -> Dict[str, int]:
         """Count detections by threat level"""

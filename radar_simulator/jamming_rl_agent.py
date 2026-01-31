@@ -9,6 +9,7 @@ from typing import Dict, List, Tuple, Optional
 from enum import Enum
 import json
 from datetime import datetime
+from config_utils import ConfigLoader
 
 
 class JammingTechnique(Enum):
@@ -58,6 +59,15 @@ class RadarState:
     power_level: int         # 0=low, 1=medium, 2=high
     snr_level: int           # 0=weak, 1=medium, 2=strong
     is_tracking: bool        # Whether radar is currently tracking
+
+    def __post_init__(self):
+        """Validate state values to ensure they stay within bounds"""
+        if not (0 <= self.frequency_band <= 2):
+            raise ValueError(f"Invalid frequency_band: {self.frequency_band}. Must be 0, 1, or 2.")
+        if not (0 <= self.pulse_width <= 2):
+            raise ValueError(f"Invalid pulse_width: {self.pulse_width}. Must be 0, 1, or 2.")
+        if not (0 <= self.bandwidth <= 2):
+            raise ValueError(f"Invalid bandwidth: {self.bandwidth}. Must be 0, 1, or 2.")
     
     def to_tuple(self) -> tuple:
         """Convert state to hashable tuple for Q-table indexing"""
@@ -107,25 +117,26 @@ class JammingOutcome:
         Explainable: reward directly tied to observable metrics
         """
         reward = 0.0
+        config = ConfigLoader.get_config().get("ai_agent", {}).get("rewards", {})
         
         # Tracking loss is highest reward (primary objective)
         if self.tracking_loss:
-            reward += 50.0
+            reward += config.get("tracking_loss", 50.0)
         
         # SNR degradation reward (secondary objective)
-        # Normalize to 0-25 points
-        snr_reward = min(25.0, (self.snr_degradation_db / baseline_snr_db) * 25.0)
+        snr_weight = config.get("snr_degradation_weight", 25.0)
+        snr_reward = min(snr_weight, (self.snr_degradation_db / baseline_snr_db) * snr_weight)
         reward += snr_reward
         
         # Gate error rewards
-        if self.range_error_m > 100:
-            reward += 10.0
-        if self.velocity_error_ms > 20:
-            reward += 10.0
+        if self.range_error_m > config.get("range_error_threshold", 100.0):
+            reward += config.get("range_error_reward", 10.0)
+        if self.velocity_error_ms > config.get("velocity_error_threshold", 20.0):
+            reward += config.get("velocity_error_reward", 10.0)
         
         # Small penalty if jamming ineffective
         if not self.jam_effective:
-            reward -= 5.0
+            reward += config.get("ineffective_penalty", -5.0)
         
         return reward
 
@@ -207,15 +218,16 @@ class ExplainableQAgent:
         """Initialize Q-values for a new state"""
         state_key = state.to_tuple()
         if state_key not in self.q_table:
-            # Initialize Q-values with optimistic estimates
+            # Initialize Q-values from config
+            config = ConfigLoader.get_config().get("ai_agent", {}).get("default_q_values", {})
             self.q_table[state_key] = {
-                0: 20.0,  # NOISE_JAM
-                1: 22.0,  # DECEPTIVE_JAM
-                2: 25.0,  # RGPO
-                3: 23.0,  # VGPO
-                4: 28.0,  # DRFM
-                5: 30.0   # COMPOSITE
+                int(k): float(v) for k, v in config.items()
             }
+            # Fallback if config misses any action
+            for i in range(6):
+                if i not in self.q_table[state_key]:
+                    self.q_table[state_key][i] = 20.0
+            
             self.state_visit_counts[state_key] = 0
     
     def select_action(self, state: RadarState, training: bool = True) -> Tuple[JammingAction, DecisionExplanation]:

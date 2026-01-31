@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tactical EW Dashboard - Human-in-the-Loop Control</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body>
     <div class="dashboard-container">
         <!-- Header -->
@@ -21,34 +23,48 @@
         </div>
 
         <!-- Main Content -->
+        <!-- Main Content Grid -->
+        <!-- Main Content -->
+        <!-- Main Content Grid -->
         <div class="dashboard-content">
-            <!-- Left Panel: Statistics -->
-            <div class="left-panel">
-                <div class="panel-section statistics">
-                    <h2>📊 Statistics</h2>
-                    <div class="stat-grid">
-                        <div class="stat-box">
-                            <div class="stat-label">Total Detections</div>
-                            <div class="stat-value" id="statDetections">0</div>
+            <!-- LEFT PANEL: THREAT MONITOR -->
+            <div class="panel-region left-region">
+                <div class="panel-section threat-monitor">
+                    <div class="section-badge">SIGINT / ELINT</div>
+                    <div class="radar-header">
+                        <h2>📡 THREAT MONITOR [PASSIVE]</h2>
+                        <div id="radarModeLabel" class="radar-mode-badge pulse">SEARCH / SCAN</div>
+                    </div>
+                    <div class="radar-system-view">
+                        <div class="canvas-container radar-container">
+                            <canvas id="radarCanvas"></canvas>
+                            <div class="radar-scanline"></div>
+                            <div class="radar-grid-overlay"></div>
                         </div>
-                        <div class="stat-box">
-                            <div class="stat-label">Recommendations</div>
-                            <div class="stat-value" id="statRecommendations">0</div>
-                        </div>
-                        <div class="stat-box">
-                            <div class="stat-label">Actions Executed</div>
-                            <div class="stat-value" id="statActions">0</div>
-                        </div>
-                        <div class="stat-box">
-                            <div class="stat-label">Avg Confidence</div>
-                            <div class="stat-value" id="statConfidence">0%</div>
+                        <div class="radar-metadata">
+                            <div class="radar-stat">
+                                <span class="label">SCAN RATE</span>
+                                <span class="value">12 Hz</span>
+                            </div>
+                            <div class="radar-stat">
+                                <span class="label">SENSITIVITY</span>
+                                <span class="value">-110 dBm</span>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Threat Level Distribution -->
-                <div class="panel-section threats">
-                    <h2>🎯 Threat Distribution</h2>
+                <div class="panel-section waterfall-view">
+                    <div class="section-badge">FREQ ANALYZER</div>
+                    <h2>📊 SPECTRAL WATERFALL</h2>
+                    <div class="canvas-container waterfall-container">
+                        <canvas id="waterfallCanvas"></canvas>
+                    </div>
+                </div>
+
+                <div class="panel-section current-threats">
+                    <div class="section-badge">THREAT STATS</div>
+                    <h2>🎯 ACTIVE THREAT MATRIX</h2>
                     <div class="threat-bars">
                         <div class="threat-bar critical">
                             <span class="threat-label">CRITICAL</span>
@@ -80,195 +96,262 @@
                         </div>
                     </div>
                 </div>
+            </div>
 
-                <!-- Technique Usage -->
-                <div class="panel-section techniques">
-                    <h2>🛡️ Technique Usage</h2>
+            <!-- CENTER PANEL: DECISION & ENGAGEMENT -->
+            <div class="panel-region center-region">
+                <div class="tactical-flow-container">
+                    <div class="flow-step" id="step-intercept">
+                        <span class="step-num">01</span>
+                        <span class="step-label">INTERCEPT</span>
+                    </div>
+                    <div class="flow-arrow">/</div>
+                    <div class="flow-step" id="step-classify">
+                        <span class="step-num">02</span>
+                        <span class="step-label">CLASSIFY</span>
+                    </div>
+                    <div class="flow-arrow">/</div>
+                    <div class="flow-step" id="step-decide">
+                        <span class="step-num">03</span>
+                        <span class="step-label">DECIDE</span>
+                    </div>
+                    <div class="flow-arrow">/</div>
+                    <div class="flow-step" id="step-engage">
+                        <span class="step-num">04</span>
+                        <span class="step-label">ENGAGE</span>
+                    </div>
+                </div>
+
+                <div class="engagement-header">
+                    <div class="tab-bar">
+                        <button class="tab-btn active" data-tab="pending">
+                            📋 PENDING <span class="tab-count" id="pendingCount">0</span>
+                        </button>
+                        <button class="tab-btn" data-tab="recommendations">
+                            💡 RECS <span class="tab-count" id="recCount">0</span>
+                        </button>
+                        <button class="tab-btn" data-tab="executed">
+                            ✅ EXECUTED <span class="tab-count" id="execCount">0</span>
+                        </button>
+                    </div>
+                    <div class="engagement-status" id="engagementStatus">READY</div>
+                </div>
+
+                <div class="tab-content">
+                    <div class="tab-pane active" id="tab-pending">
+                        <div id="pendingList" class="detection-list">
+                            <div class="empty-state">
+                                <div class="pulse-icon">📡</div>
+                                <p>Awaiting emission signals...</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tab-pane" id="tab-recommendations">
+                        <div id="recommendationsList" class="recommendation-list">
+                            <div class="empty-state">
+                                <div class="pulse-icon">🧠</div>
+                                <p>No recommendations in queue</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tab-pane" id="tab-executed">
+                        <div id="executedList" class="action-list">
+                            <div class="empty-state">
+                                <div class="pulse-icon">🛡️</div>
+                                <p>No active countermeasures</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL: AI RATIONALE & SYSTEM STATUS -->
+            <div class="panel-region right-region">
+                <div class="panel-section rationale-panel">
+                    <div class="section-badge">COGNITIVE ENGINE</div>
+                    <h2>🧠 AI DECISION RATIONALE</h2>
+                    <div id="explanationContent" class="explanation-container">
+                        <div class="empty-state">
+                            <p>Select a recommendation to view neural path analysis and engagement logic.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-section jammer-status">
+                    <div class="section-badge">COUNTERMEASURES</div>
+                    <h2>⚡ JAMMER RE-TASKING LOG</h2>
                     <div id="techniqueList" class="technique-list">
                         <!-- Populated dynamically -->
                     </div>
                 </div>
 
-                <!-- Controls -->
-                <div class="panel-section controls">
-                    <h2>⚙️ Controls</h2>
-                    <div class="control-group">
-                        <label>Auto-Approve Threshold</label>
-                        <div class="threshold-control">
-                            <input type="range" id="thresholdSlider" min="0" max="100" value="80">
-                            <span id="thresholdValue">80%</span>
+                <div class="panel-section system-health">
+                    <div class="section-badge">SYSTEM HEALTH</div>
+                    <h2>🔋 SUBSYSTEM STATUS</h2>
+                    <div class="health-grid">
+                        <div class="health-item">
+                            <span class="label">SDR LINK</span>
+                            <span class="status online">ONLINE</span>
+                        </div>
+                        <div class="health-item">
+                            <span class="label">GPU ACCEL</span>
+                            <span class="status online">ONLINE</span>
+                        </div>
+                        <div class="health-item">
+                            <span class="label">ANTENNAS</span>
+                            <span class="status warning">DEGRADED</span>
                         </div>
                     </div>
-                    <button id="autoApproveBtn" class="btn btn-primary">
-                        ✓ Auto-Approve All Eligible
-                    </button>
-                    <button id="refreshBtn" class="btn btn-secondary">
-                        ↻ Refresh Dashboard
-                    </button>
-                </div>
-            </div>
-
-            <!-- Center Panel: Main View -->
-            <div class="center-panel">
-                <!-- Tabs -->
-                <div class="tab-bar">
-                    <button class="tab-btn active" data-tab="pending">
-                        📋 Pending <span class="tab-count" id="pendingCount">0</span>
-                    </button>
-                    <button class="tab-btn" data-tab="recommendations">
-                        💡 Recommendations <span class="tab-count" id="recCount">0</span>
-                    </button>
-                    <button class="tab-btn" data-tab="executed">
-                        ✅ Executed <span class="tab-count" id="execCount">0</span>
-                    </button>
-                    <button class="tab-btn" data-tab="events">
-                        📡 Event Log
-                    </button>
-                </div>
-
-                <!-- Tab Content -->
-                <div class="tab-content">
-                    <!-- Pending Detections Tab -->
-                    <div class="tab-pane active" id="tab-pending">
-                        <div id="pendingList" class="detection-list">
-                            <div class="empty-state">
-                                <p>No pending detections</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Recommendations Tab -->
-                    <div class="tab-pane" id="tab-recommendations">
-                        <div id="recommendationsList" class="recommendation-list">
-                            <div class="empty-state">
-                                <p>No pending recommendations</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Executed Tab -->
-                    <div class="tab-pane" id="tab-executed">
-                        <div id="executedList" class="action-list">
-                            <div class="empty-state">
-                                <p>No executed actions yet</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Event Log Tab -->
-                    <div class="tab-pane" id="tab-events">
-                        <div id="eventLog" class="event-log">
-                            <div class="empty-state">
-                                <p>No events recorded</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Right Panel: AI Explanation -->
-            <div class="right-panel">
-                <div class="panel-section explanation">
-                    <h2>🧠 AI Explanation</h2>
-                    <div id="explanationContent" class="explanation-content">
-                        <div class="empty-state">
-                            <p>Select a recommendation to view AI reasoning</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Quick Actions -->
-                <div class="panel-section quick-actions">
-                    <h2>⚡ Quick Actions</h2>
-                    <button id="simulateRadarBtn" class="btn btn-accent">
-                        🎯 Simulate Radar
-                    </button>
-                    <button id="clearDashboardBtn" class="btn btn-warning">
-                        🗑️ Clear Dashboard
-                    </button>
                 </div>
             </div>
         </div>
-    </div>
 
-    <!-- Modal for Radar Simulation -->
-    <div id="radarModal" class="modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>Simulate Radar Detection</h2>
-                <button class="modal-close">&times;</button>
+        <!-- Region 4: BOTTOM - Events & Console -->
+        <div class="bottom-panel">
+            <div class="bottom-grid">
+                <div class="panel-section statistics-bottom">
+                    <h2>📊 Statistics</h2>
+                    <div class="stat-grid-horizontal">
+                        <div class="stat-box">
+                            <div class="stat-label">Detections</div>
+                            <div class="stat-value" id="statDetections">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Recs</div>
+                            <div class="stat-value" id="statRecommendations">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Actions</div>
+                            <div class="stat-value" id="statActions">0</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">Confidence</div>
+                            <div class="stat-value" id="statConfidence">0%</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-section event-timeline">
+                    <h2>📡 System Event Timeline</h2>
+                    <div id="eventLog" class="event-log-horizontal">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+                <div class="panel-section quick-control">
+                    <div class="panel-section control-panel">
+                        <h2>⚙️ Command & Control</h2>
+                        <div class="control-grid">
+                            <div class="control-group">
+                                <label>System Mode</label>
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="autoModeToggle">
+                                    <span class="slider round"></span>
+                                    <span class="mode-label manual">MANUAL</span>
+                                    <span class="mode-label auto">AUTO</span>
+                                </label>
+                            </div>
+                            <div class="control-group">
+                                <label>Approval Threshold: <span id="thresholdValue">80%</span></label>
+                                <input type="range" id="confidenceThreshold" min="0" max="100" value="80">
+                            </div>
+                            <div class="control-group right-align">
+                                <button id="emergencyStopBtn" class="btn btn-emergency hazard-striped">
+                                    ⚠️ EMERGENCY DISENGAGE
+                                </button>
+                            </div>
+                            <div class="control-group">
+                                <label>Simulation Control</label>
+                                <div class="button-row">
+                                    <button class="btn btn-action" onclick="showRadarModal()">Simulate Radar</button>
+                                    <button class="btn btn-warning" onclick="resetSystem()">Reset System</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <form id="radarForm" class="modal-body">
-                <div class="form-group">
-                    <label>Frequency Band</label>
-                    <select name="frequency_band">
-                        <option value="LOW">LOW</option>
-                        <option value="MEDIUM" selected>MEDIUM</option>
-                        <option value="HIGH">HIGH</option>
-                    </select>
+        </div>
+
+        <!-- Modal for Radar Simulation -->
+        <div id="radarModal" class="modal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2>Simulate Radar Detection</h2>
+                    <button class="modal-close">&times;</button>
                 </div>
-                <div class="form-group">
-                    <label>Pulse Width</label>
-                    <select name="pulse_width">
-                        <option value="SHORT">SHORT</option>
-                        <option value="MEDIUM" selected>MEDIUM</option>
-                        <option value="LONG">LONG</option>
-                    </select>
+                <form id="radarForm" class="modal-body">
+                    <div class="form-group">
+                        <label>Frequency Band</label>
+                        <select name="frequency_band">
+                            <option value="LOW">LOW</option>
+                            <option value="MEDIUM" selected>MEDIUM</option>
+                            <option value="HIGH">HIGH</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Pulse Width</label>
+                        <select name="pulse_width">
+                            <option value="SHORT">SHORT</option>
+                            <option value="MEDIUM" selected>MEDIUM</option>
+                            <option value="LONG">LONG</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Bandwidth</label>
+                        <select name="bandwidth">
+                            <option value="NARROW">NARROW</option>
+                            <option value="MEDIUM" selected>MEDIUM</option>
+                            <option value="WIDE">WIDE</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Power Level</label>
+                        <select name="power_level">
+                            <option value="LOW">LOW</option>
+                            <option value="MEDIUM" selected>MEDIUM</option>
+                            <option value="HIGH">HIGH</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>SNR Level</label>
+                        <select name="snr_level">
+                            <option value="WEAK">WEAK</option>
+                            <option value="MEDIUM" selected>MEDIUM</option>
+                            <option value="STRONG">STRONG</option>
+                        </select>
+                    </div>
+                    <div class="form-group checkbox">
+                        <label>
+                            <input type="checkbox" name="is_tracking">
+                            Is Tracking
+                        </label>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary modal-cancel">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Detect Radar</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal for Decision Details -->
+        <div id="detailsModal" class="modal">
+            <div class="modal-content large">
+                <div class="modal-header">
+                    <h2 id="detailsTitle">Decision Details</h2>
+                    <button class="modal-close">&times;</button>
                 </div>
-                <div class="form-group">
-                    <label>Bandwidth</label>
-                    <select name="bandwidth">
-                        <option value="NARROW">NARROW</option>
-                        <option value="MEDIUM" selected>MEDIUM</option>
-                        <option value="WIDE">WIDE</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Power Level</label>
-                    <select name="power_level">
-                        <option value="LOW">LOW</option>
-                        <option value="MEDIUM" selected>MEDIUM</option>
-                        <option value="HIGH">HIGH</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>SNR Level</label>
-                    <select name="snr_level">
-                        <option value="WEAK">WEAK</option>
-                        <option value="MEDIUM" selected>MEDIUM</option>
-                        <option value="STRONG">STRONG</option>
-                    </select>
-                </div>
-                <div class="form-group checkbox">
-                    <label>
-                        <input type="checkbox" name="is_tracking">
-                        Is Tracking
-                    </label>
+                <div class="modal-body" id="detailsBody">
+                    <!-- Populated dynamically -->
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary modal-cancel">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Detect Radar</button>
+                    <button type="button" class="btn btn-secondary modal-cancel">Close</button>
                 </div>
-            </form>
-        </div>
-    </div>
-
-    <!-- Modal for Decision Details -->
-    <div id="detailsModal" class="modal">
-        <div class="modal-content large">
-            <div class="modal-header">
-                <h2 id="detailsTitle">Decision Details</h2>
-                <button class="modal-close">&times;</button>
-            </div>
-            <div class="modal-body" id="detailsBody">
-                <!-- Populated dynamically -->
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary modal-cancel">Close</button>
             </div>
         </div>
-    </div>
 
-    <script src="script.js"></script>
+        <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
+
 </html>

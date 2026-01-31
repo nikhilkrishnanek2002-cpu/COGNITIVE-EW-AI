@@ -1,0 +1,90 @@
+{
+    "radar_definitions": {
+        "frequency_bands": {
+            "LOW": 0.0,
+            "MID": 5.0,
+            "HIGH": 15.0,
+            "unit": "GHz"
+        },
+        "pulse_widths": {
+            "SHORT": 1.0,
+            "MEDIUM": 5.0,
+            "LONG": 10.0,
+            "unit": "us"
+        },
+        "bandwidths": {
+            "NARROW": 50.0,
+            "MEDIUM": 200.0,
+            "WIDE": 500.0,
+            "unit": "MHz"
+        }
+    },
+    "ai_agent": {
+        "default_q_values": {
+            "0": 20.0,
+            "1": 22.0,
+            "2": 25.0,
+            "3": 23.0,
+            "4": 28.0,
+            "5": 30.0
+        },
+        "rewards": {
+            "tracking_loss": 50.0,
+            "snr_degradation_weight": 25.0,
+            "range_error_threshold": 100.0,
+            "range_error_reward": 10.0,
+            "velocity_error_threshold": 20.0,
+            "velocity_error_reward": 10.0,
+            "ineffective_penalty": -5.0
+        },
+        "hyperparameters": {
+            "learning_rate": 0.1,
+            "discount_factor": 0.95,
+            "exploration_rate": 0.3,
+            "exploration_decay": 0.995
+        }
+    },
+    "tactical_operations": {
+        "threat_weights": {
+            "frequency": {
+                "HIGH": 3,
+                "MEDIUM": 2,
+                "LOW": 1
+            },
+            "power": {
+                "HIGH": 3,
+                "MEDIUM": 2,
+                "LOW": 1
+            },
+            "snr": {
+                "STRONG": 3,
+                "MEDIUM": 2,
+                "WEAK": 1
+            },
+            "tracking_bonus": 3
+        },
+        "threat_levels": {
+            "CRITICAL": 10,
+            "HIGH": 7,
+            "MEDIUM": 4,
+            "LOW": 0
+        },
+        "jamming_power_dbm": {
+            "critical": 20.0,
+            "high": 15.0,
+            "medium": 10.0,
+            "low": 5.0
+        },
+        "jamming_duration_us": {
+            "critical": 50.0,
+            "high": 30.0,
+            "medium": 20.0,
+            "low": 10.0
+        }
+    },
+    "system_config": {
+        "auto_approve_threshold": 80.0,
+        "max_detections_history": 50,
+        "event_log_size": 100
+    }
+}

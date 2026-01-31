@@ -14,8 +14,14 @@ from jamming_rl_agent import ExplainableQAgent, RadarEnvironment
 import json
 from pathlib import Path
 
+# Define base directory explicitly
+BASE_DIR = Path(__file__).resolve().parent
+DASHBOARD_DIR = BASE_DIR / 'dashboard'
 
-app = Flask(__name__, template_folder='dashboard', static_folder='dashboard')
+app = Flask(__name__, 
+            template_folder=str(DASHBOARD_DIR), 
+            static_folder=str(DASHBOARD_DIR),
+            static_url_path='/static')
 CORS(app)
 
 # Initialize dashboard
@@ -239,6 +245,23 @@ def get_action_details(action_id):
 def get_summary():
     """Get text summary of dashboard"""
     return dashboard.get_summary()
+
+
+@app.route('/api/system/emergency-stop', methods=['POST'])
+def emergency_stop():
+    """Trigger emergency disengage"""
+    try:
+        count = dashboard.emergency_disengage()
+        return jsonify({
+            'status': 'success',
+            'message': f'Emergency stop triggered. {count} actions active jamming actions stopped.',
+            'actions_stopped': count
+        })
+    except Exception as e:
+        return jsonify({
+            'status': 'error',
+            'message': str(e)
+        }), 500
 
 
 @app.route('/api/statistics')
