@@ -346,12 +346,41 @@ function renderRecommendations(recommendations) {
     }
 
     const html = recommendations.map(item => {
-        const rec = item.recommendation;
-        const confidence = parseFloat(rec.confidence);
-        const confidenceLevel = confidence >= 80 ? 'high' :
-            confidence >= 50 ? 'medium' : 'low';
+        const rawRec = item.recommendation;
+        const det = item.detection;
 
-        const qValuesHtml = rec.q_values.slice(0, 4).map(qv => `
+        // Extract technique name from potential object strings or enum formats
+        let technique = rawRec.recommended_technique || rawRec.technique || 'UNKNOWN';
+        if (typeof technique === 'string' && technique.includes('JammingTechnique.')) {
+            const match = technique.match(/JammingTechnique\.(\w+)/);
+            if (match) technique = match[1];
+        } else if (typeof technique === 'string' && technique.includes('technique=')) {
+            const match = technique.match(/technique=<JammingTechnique\.(\w+)/);
+            if (match) technique = match[1];
+        }
+
+        const confidence = parseFloat(rawRec.confidence) || 0;
+        const displayConfidence = (confidence > 1 ? confidence : confidence * 100).toFixed(1);
+        const confidenceLevel = (confidence >= 0.8 || confidence >= 80) ? 'high' :
+            (confidence >= 0.5 || confidence >= 50) ? 'medium' : 'low';
+
+        // Robust handling for q_values (can be Array or Map/Object)
+        let qValuesArray = [];
+        const techniqueMap = {
+            '0': 'NOISE', '1': 'DECEPTIVE', '2': 'RGPO', '3': 'VGPO', '4': 'DRFM', '5': 'COMPOSITE'
+        };
+
+        if (Array.isArray(rawRec.q_values)) {
+            qValuesArray = rawRec.q_values;
+        } else if (typeof rawRec.q_values === 'object' && rawRec.q_values !== null) {
+            qValuesArray = Object.entries(rawRec.q_values).map(([k, v]) => ({
+                technique: techniqueMap[k] || k,
+                value: v
+            }));
+            qValuesArray.sort((a, b) => b.value - a.value);
+        }
+
+        const qValuesHtml = qValuesArray.slice(0, 4).map(qv => `
             <div class="qvalue-bar">
                 <div class="qvalue-label">${qv.technique}</div>
                 <div class="qvalue-meter">
@@ -362,37 +391,23 @@ function renderRecommendations(recommendations) {
 
         return `
             <div class="recommendation-card ${confidenceLevel}-confidence" 
-                 onclick="selectRecommendation('${rec.recommendation_id}')">
+                 onclick="selectRecommendation('${rawRec.recommendation_id}')">
                 <div class="recommendation-header">
-                    <span class="recommendation-technique">${rec.technique}</span>
-                    <span class="confidence-badge ${confidenceLevel}">${rec.confidence}%</span>
+                    <span class="recommendation-technique">${technique}</span>
+                    <span class="confidence-badge ${confidenceLevel}">${displayConfidence}%</span>
                 </div>
                 <div class="recommendation-rationale-header">STRATEGIC RATIONALE:</div>
                 <div class="recommendation-reasoning">
-                    "${rec.reasoning}"
+                    "${rawRec.reasoning || 'No reasoning provided'}"
                 </div>
                 <div class="recommendation-qvalues">
                     ${qValuesHtml}
                 </div>
                 <div class="recommendation-actions">
-                    <div class="override-control">
-                        <select id="override-${rec.recommendation_id}" class="technique-override">
-                            <option value="">Auto: ${rec.technique}</option>
-                            <option value="NOISE_JAM">NOISE_JAM</option>
-                            <option value="DECEPTIVE_JAM">DECEPTIVE_JAM</option>
-                            <option value="RGPO">RGPO</option>
-                            <option value="VGPO">VGPO</option>
-                            <option value="DRFM">DRFM</option>
-                            <option value="COMPOSITE">COMPOSITE</option>
-                        </select>
-                    </div>
-                    <button class="btn btn-small btn-approve" onclick="approveAction('${rec.recommendation_id}', event)">
+                    <button class="btn btn-small btn-approve" onclick="approveAction('${rawRec.recommendation_id}', event)">
                         ✓ Approve
                     </button>
-                    <button class="btn btn-small btn-details" onclick="viewRecommendationDetails('${rec.recommendation_id}', event)">
-                        📋 Details
-                    </button>
-                    <button class="btn btn-small btn-reject" onclick="rejectAction('${rec.recommendation_id}', event)">
+                    <button class="btn btn-small btn-reject" onclick="rejectAction('${rawRec.recommendation_id}', event)">
                         ✗ Reject
                     </button>
                 </div>
@@ -763,20 +778,7 @@ async function updateThreshold(value) {
     } catch (e) { console.error(e); }
 }
 
-async function updateThreshold() {
-    const threshold = document.getElementById('thresholdSlider').value;
-    document.getElementById('thresholdValue').textContent = threshold + '%';
-
-    try {
-        await fetch(`${API_BASE}/settings/auto-approve-threshold`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ threshold: parseFloat(threshold) })
-        });
-    } catch (error) {
-        console.error('Error updating threshold:', error);
-    }
-}
+// Redundant definition removed
 
 function clearDashboard() {
     if (confirm('Clear all dashboard data? This cannot be undone.')) {
